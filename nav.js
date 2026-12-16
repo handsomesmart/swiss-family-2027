@@ -16,7 +16,13 @@
   // 經度 60 度以東（台灣，試用示範時）用台灣的緯度換算，地圖才不會變形
   const KXE = 111320 * Math.cos(25 * RAD);
   const gx = lon => lon * (lon > 60 ? KXE : KX), gy = lat => lat * KY;
-  const DEMO = { n: "台大正門（示範）", lat: 25.01693, lon: 121.53384, k: "pin" };
+  // 出發前在台灣練習用的示範目的地（都是公開地點），清單會照離你多遠排
+  const DEMOS = [
+    { n: "台大正門（示範）", lat: 25.01693, lon: 121.53384, k: "pin", e: "🎓" },
+    { n: "大華國小（示範）", lat: 22.65443, lon: 120.34083, k: "pin", e: "🏫" },
+    { n: "鳥松濕地公園（示範）", lat: 22.65219, lon: 120.35078, k: "pin", e: "🌳" },
+    { n: "高雄長庚醫院（示範）", lat: 22.64886, lon: 120.35490, k: "pin", e: "🏥" }
+  ];
   const inSwiss = p => p.lat > 45.5 && p.lat < 48 && p.lon > 5.8 && p.lon < 10.6;
   const WALK = 75; // 公尺／分鐘（約 4.5 km/h，帶著長輩小孩慢慢走）
   const WEEK = "日一二三四五六";
@@ -506,8 +512,8 @@
     const recs = D.places.filter(p => ["do", "eat", "buy", "dine"].includes(p.k) && p.days.includes(date) && !seq.includes(p));
     // 人不在瑞士（例如出發前在台灣）：給一個示範目的地，可以先練習怎麼用
     const o = here(), demo = o && !inSwiss(o) ? `<div class="navgrp"><h4>🧪 先試試看（要有網路）</h4><div class="navlist">
-      <button type="button" class="navit" data-ndemo><i>🎓</i><span><b>${esc(DEMO.n)}</b><small>從你現在的位置走過去・離你 ${fmtD(llD(o, DEMO))}</small></span></button></div>
-      <p class="note">你現在不在瑞士。按上面會用網路下載附近的街道，示範導航怎麼用。</p></div>` : "";
+      ${DEMOS.map((p, i) => [p, i, llD(o, p)]).sort((a, b) => a[2] - b[2]).map(([p, i, d]) => `<button type="button" class="navit" data-ndemo="${i}"><i>${p.e}</i><span><b>${esc(p.n)}</b><small>從你現在的位置過去・離你 ${fmtD(d)}${d > 4000 ? "・太遠只能看方向" : ""}</small></span></button>`).join("")}</div>
+      <p class="note">你現在不在瑞士。按上面的地點，會用網路下載附近的街道，示範導航怎麼用。選離你 4 公里內的，才會畫出走路路線。</p></div>` : "";
     const grp = (h, list) => list.length ? `<div class="navgrp"><h4>${h}</h4><div class="navlist">${list.map(item).join("")}</div></div>` : "";
     $("navpick").innerHTML = `
       <div class="navsearch"><input type="search" id="navq" placeholder="搜尋地點，例如 Zermatt、車站、餐廳名字" value="${esc(q)}" aria-label="搜尋地點"></div>
@@ -895,7 +901,7 @@
     const t = e.target.closest("button, [data-nsheet]"); if (!t) return;
     const ds = t.dataset;
     if (ds.np) { const p = D.places.find(x => x.id === ds.np); if (p) setDest({ place: p }); }
-    else if (ds.ndemo != null) setDest(DEMO);
+    else if (ds.ndemo != null) setDest(DEMOS[+ds.ndemo] || DEMOS[0]);
     else if (ds.nend != null) endNav();
     else if (ds.nsheet != null) { sheetOpen = !sheetOpen; $("navsheet").classList.toggle("open", sheetOpen); }
     else if (ds.nfrom) { const p = D.places.find(x => x.id === ds.nfrom); manual = p ? { lat: p.lat, lon: p.lon, n: p.n } : null; replan(); fitStart(); }
