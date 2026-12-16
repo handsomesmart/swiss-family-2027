@@ -150,6 +150,7 @@
 <!-- ================= 小遊戲 ================= -->
 <section class="page" id="game">
   <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
     <div class="pagehead"><h2>飛行傘大冒險</h2><p>不用網路也能玩，搭飛機、等車時打發時間。</p></div>
     <div class="gwrap">
       <canvas id="gcv" aria-label="遊戲畫面"></canvas>
@@ -208,17 +209,6 @@
         <li>可以在資料夾裡建「2/9 Zermatt」這種日期資料夾，比較好找。</li>
       </ol>
       <p class="note">知道這個連結的人都能上傳和刪除照片，請只分享給家人。</p>
-    </div>
-    <div class="box">
-      <h3>AI 修圖</h3>
-      <p class="note" style="margin:0 0 12px">選一張人像或風景照，自動調好亮度、色彩和清晰度，再存回手機。照片只在這支手機上處理。</p>
-      <div class="two">
-        <label class="btn big" for="fxpick">選照片</label>
-        <label class="btn big ghost" for="fxcam">拍照</label>
-      </div>
-      <input id="fxpick" type="file" accept="image/*" hidden>
-      <input id="fxcam" type="file" accept="image/*" capture="environment" hidden>
-      <div id="fxout"></div>
     </div>
   </div>
 </section>
@@ -407,6 +397,15 @@
   </div>
 </section>
 
+<!-- ================= 離線導航 ================= -->
+<section class="page" id="nav">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>地圖導航</h2><p>有沒有網路都能用：街道地圖、走路路線；太遠的話，告訴你走到哪一站、搭幾點哪班車。GPS 不用網路也能定位。</p></div>
+    <div id="navbody"></div>
+  </div>
+</section>
+
 <div class="tview" id="tview" hidden>
   <button type="button" class="x" id="tvx" aria-label="關閉">✕</button>
   <img id="tvimg" alt="票券">
@@ -444,7 +443,7 @@
   <a href="#pack" data-p="pack"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M9 7V4h6v3M4 12h16"/></svg>行李</a>
   <a href="#photos" data-p="photos"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>相簿</a>
   <a href="#translate" data-p="translate"><svg viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9"/><path d="m13 21 4-9 4 9M14.5 18h5"/></svg>翻譯</a>
-  <a href="#game" data-p="game"><svg viewBox="0 0 24 24"><path d="M3 10c3-5 15-5 18 0-6-2-12-2-18 0Z"/><path d="M4 10l7 7M20 10l-7 7"/><rect x="10" y="16" width="4" height="5" rx="1"/></svg>遊戲</a>
+  <a href="#nav" data-p="nav"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>地圖</a>
   <a href="https://claude.ai/new" target="_blank" rel="noopener" class="claude" aria-label="打開 Claude"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg>Claude</a>
 </nav>
 

@@ -52,6 +52,7 @@
         <a href="#cal" class="tl"><i>📅</i><b>行事曆總覽</b><small>14 天一眼看完、加到手機</small></a>
         <a href="#dine" class="tl"><i>🍽️</i><b>餐廳預約</b><small>訂位信和電話念稿</small></a>
         <a href="#spots" class="tl"><i>🧭</i><b>吃喝玩買</b><small>每個景點的推薦</small></a>
+        <a href="#nav" class="tl"><i>🗺️</i><b>地圖導航</b><small>沒訊號也能找路、查班次</small></a>
         <a href="#recap" class="tl ${ended ? "hot" : ""}"><i>🎬</i><b>回顧影片</b><small>${ended ? "旅行結束，來做影片吧" : "旅行結束時做一段影片"}</small></a>
         <button type="button" class="tl wide" data-tour><i>📖</i><span><b>使用教學</b><small>小牛帶你一步一步看怎麼用</small></span></button>
       </div>`;

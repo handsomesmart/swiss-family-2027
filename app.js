@@ -243,7 +243,7 @@
       </dl>
       ${r.alt ? `<p class="alt">備案：${esc(r.alt)}</p>` : ""}
       ${tr ? panel(tr, r.id) : ""}
-      <div class="go"><a href="${dirQ(clean(r.from), clean(r.to))}" target="_blank" rel="noopener">Google 地圖路線</a></div>
+      <div class="go"><a href="${dirQ(clean(r.from), clean(r.to))}" target="_blank" rel="noopener">路線導航</a></div>
     </div>`;
   };
 
@@ -291,7 +291,7 @@
             ${it.note ? `<div class="nt">${esc(it.note)}</div>` : ""}
             <div class="row">
               ${it.how ? `<span class="mode ${modeCls(it.how)}">${esc(it.how)}</span>` : ""}
-              ${it.map ? `<a class="maplink" href="${mapQ(it.map)}" target="_blank" rel="noopener">地圖 ›</a>` : ""}
+              ${it.map ? `<a class="maplink" href="${mapQ(it.map)}" data-nav="${esc(it.map)}" target="_blank" rel="noopener">地圖 ›</a>` : ""}
             </div>
             ${(() => { const a = aboutAt(d, it); return a ? `<details class="guide about"><summary>認識這裡</summary><p>${esc(a.t)}</p></details>` : ""; })()}
           </div>
@@ -316,7 +316,7 @@
       <div class="sh"><b>${esc(s.city)}</b><span>${md(s.from)}（${wd(s.from)}）– ${md(s.to)}（${wd(s.to)}）・${nights} 晚</span></div>
       <dl>
         <dt>名稱</dt><dd>${s.name ? esc(s.name) : todo}</dd>
-        <dt>地址</dt><dd>${s.address ? `<a href="${mapQ(s.map || s.address)}" target="_blank" rel="noopener">${esc(s.address)}</a>` : todo}</dd>
+        <dt>地址</dt><dd>${s.address ? `<a href="${mapQ(s.map || s.address)}" data-nav="${esc(s.map || s.address)}" target="_blank" rel="noopener">${esc(s.address)}</a>` : todo}</dd>
         <dt>入住</dt><dd>${md(s.from)}（${wd(s.from)}）・${s.checkin ? esc(s.checkin) : `時間${todo}`}</dd>
         <dt>退房</dt><dd>${md(s.to)}（${wd(s.to)}）</dd>
         ${s.phone ? `<dt>電話</dt><dd><a href="tel:${esc(s.phone.replace(/\s/g, ""))}">${esc(s.phone)}</a></dd>` : ""}
@@ -506,7 +506,7 @@
   window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store };
 
   // ---------- 分頁切換 ----------
-  const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots"];
+  const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots", "nav"];
   let jumpTo = null;
   const show = () => {
     const p = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "home";

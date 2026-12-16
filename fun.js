@@ -342,7 +342,7 @@
       { page: "cal", sel: "#calgrid", text: "「行事曆」一眼看完整趟旅行，點日期看那天的安排。" },
       { page: "cal", sel: "#icsbtn", text: "按這個把行程加進手機的行事曆，手機會在每天早上和行程前準時提醒你。" },
       { page: "dine", sel: "#dinerec .dcard", text: "想吃的餐廳都幫你挑好了。按「幫我訂位」，就會寫好德文或法文的訂位信，還有打電話用的念稿。" },
-      { page: "home", sel: "nav.tabs", text: "最下面的按鈕可以切換頁面：美食、記帳、翻譯、住宿、行李、相簿，還有小遊戲。" },
+      { page: "home", sel: "nav.tabs", text: "最下面的按鈕可以切換頁面：美食、記帳、地圖導航（沒網路也能用）、翻譯、住宿、行李、相簿。小遊戲在首頁。" },
       { page: "home", sel: "#hero", text: "就這樣，教學完成！之後想再看，到首頁「旅行工具」按「使用教學」。祝玩得開心 🎉", block: "start", end: true }
     ];
     const visibleEl = sel => [...document.querySelectorAll(sel)].find(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });

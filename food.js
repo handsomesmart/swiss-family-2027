@@ -253,8 +253,8 @@
       <div class="best"><span>${mTxt(p.d)}</span><small>走路約 ${wm} 分鐘（用直線距離估算）</small></div>
       ${wm <= 15 ? `<p class="cont">很近，走路去就好。</p>` : `<div class="ftr"><p class="wait">查大眾運輸中…</p></div>`}
       <div class="acts">
-        <a class="btn" href="${gDir(from, p, "walking")}" target="_blank" rel="noopener">Google 地圖走路導航</a>
-        <a class="btn ghost" href="${gDir(from, p, "transit")}" target="_blank" rel="noopener">大眾運輸路線</a>
+        <a class="btn" href="${gDir(from, p, "walking")}" data-nav="${p.lat},${p.lon}" data-nav-name="${esc(p.name)}" target="_blank" rel="noopener">走路導航</a>
+        <a class="btn ghost" href="${gDir(from, p, "transit")}" data-nav="${p.lat},${p.lon}" data-nav-name="${esc(p.name)}" target="_blank" rel="noopener">大眾運輸路線</a>
         ${tel ? `<a class="btn ghost" href="tel:${esc(tel.replace(/[^\d+]/g, ""))}">打電話</a>` : ""}
         ${web && /^https?:\/\//.test(web) ? `<a class="btn ghost" href="${esc(web)}" target="_blank" rel="noopener">店家網站</a>` : ""}
       </div>

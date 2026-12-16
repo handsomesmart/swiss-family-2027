@@ -392,7 +392,7 @@
       <p class="hdd">${esc(e.d)}</p>
       ${e.tip ? `<p class="htip">💡 ${esc(e.tip)}</p>` : ""}
       <h4>怎麼去</h4>
-      <p>${e.where ? `按下面的按鈕，Google 地圖會從你現在的位置帶路到「${esc(e.where)}」。` : esc(sp.how)}</p>
+      <p>${e.where ? `按下面的按鈕，會從你現在的位置帶路到「${esc(e.where)}」（沒網路也能用）。` : esc(sp.how)}</p>
       ${e.where ? `<p class="note">${esc(sp.how)}</p>` : ""}
       <div class="two"><a class="btn" href="${dirTo(q, "walking")}" target="_blank" rel="noopener">🚶 走路導航</a><a class="btn ghost" href="${dirTo(q, "transit")}" target="_blank" rel="noopener">🚆 搭車導航</a></div>
       <div class="glinks"><a class="btn ghost" href="${mapQ(q)}" target="_blank" rel="noopener">在地圖上看 ↗</a>${dn ? `<button type="button" class="btn ghost" data-book="${dn.id}">🍽️ 幫我訂位</button>` : ""}</div>`);

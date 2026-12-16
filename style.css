@@ -760,15 +760,57 @@ nav.tabs a svg{transition:transform .15s}
 #cal .chk,#recap .chk{padding-left:0;padding-right:0}
 #cal .chk input:checked+span,#recap .chk input:checked+span{text-decoration:none;color:var(--ink)}
 
-/* ---------- AI 修圖 ---------- */
-.fxwrap{position:relative;margin-top:14px;border-radius:14px;overflow:hidden;background:#000;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.fxwrap img{display:block;width:100%;max-height:70vh;object-fit:contain;touch-action:none}
-.fxbadge{position:absolute;left:10px;top:10px;background:rgba(0,0,0,.6);color:#fff;font-size:14px;font-weight:700;padding:2px 10px;border-radius:999px;pointer-events:none}
-.fxhold{width:100%;margin-top:10px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
-.fxnotes{margin:8px 0 0;padding-left:20px;font-size:15px}
-.fxh{font-size:17px;margin:16px 0 8px}
-.fxstyles{display:flex;flex-wrap:wrap;gap:8px}
-.fxstyles button{min-height:44px;min-width:64px;padding:6px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
-.fxstyles button.on{background:var(--red);border-color:var(--red);color:#fff}
-#fxk{width:100%;height:36px;accent-color:var(--red)}
-.fxscale{display:flex;justify-content:space-between;font-size:13px;color:var(--soft);margin-bottom:12px}
+/* ---------- 離線導航 ---------- */
+.navst{margin:4px 0 12px;padding:10px 14px;border-radius:12px;background:var(--ice);font-size:14px;font-weight:700}
+.navsearch input{width:100%;min-height:50px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:8px 16px;font-size:17px}
+.navgrp h4{margin:18px 0 8px;font-size:15px;color:var(--soft)}
+.navlist{display:grid;gap:8px;margin-top:8px}
+.navit{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);text-align:left;cursor:pointer;color:var(--ink)}
+.navit i{font-style:normal;font-size:24px;line-height:1}
+.navit span{display:flex;flex-direction:column}
+.navit small{font-size:13px;color:var(--soft);line-height:1.4}
+.navopts{display:grid;gap:8px;margin:12px 0}
+.navopt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:10px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card);text-align:left;cursor:pointer;color:var(--ink)}
+.navopt.on{border-color:var(--red);background:var(--tint)}
+.navopt b{font-size:18px}
+.navopt small{font-size:13px;color:var(--soft)}
+.navopt em{font-style:normal;font-size:13px;font-weight:700;color:#2e7d4f}
+.navopt em.hurry{color:var(--red)}
+.navsteps{list-style:none;padding:0;margin:10px 0 14px}
+.navsteps li{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);line-height:1.5}
+.navsteps li>i{font-style:normal;font-size:20px;line-height:1.4}
+/* 導航中：全螢幕地圖＋上方轉彎提示＋下方資訊卡 */
+.navfull{position:fixed;inset:0;z-index:45;background:#efe9df}
+.navfull[hidden]{display:none}
+body.navon{overflow:hidden}
+body.navon nav.tabs,body.navon footer,body.navon .offbar{display:none}
+.navmap{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.navmap canvas{display:block;width:100%;height:100%;touch-action:none}
+.navctl{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 118px);display:flex;flex-direction:column;gap:10px}
+.navctl button{width:48px;height:48px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 3px 12px rgba(0,0,0,.25);font-size:20px;font-weight:700;cursor:pointer}
+.navctl button.on{background:var(--blue);color:#fff}
+.navban{position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);max-width:600px;margin:0 auto;display:flex;align-items:center;gap:14px;min-height:92px;padding:14px 18px;border-radius:22px;background:#17324d;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.3)}
+.navban:empty{display:none}
+.nbi{flex:none;width:58px;height:58px;display:flex;align-items:center;justify-content:center}
+.nbi svg{width:56px;height:56px;fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.nbi svg.nbarrow{fill:#ff8a78;stroke:none;transition:transform .25s}
+.nbe{font-size:42px;line-height:1}
+.nbt{display:flex;flex-direction:column;min-width:0}
+.nbt b{font-size:30px;font-weight:900;line-height:1.1}
+.nbt span{font-size:17px;line-height:1.35;margin-top:3px;opacity:.92}
+.navsheet{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--card);color:var(--ink);border-radius:24px 24px 0 0;box-shadow:0 -6px 26px rgba(0,0,0,.2);padding:0 16px calc(env(safe-area-inset-bottom,0px) + 12px)}
+.navgrab{display:block;width:100%;height:24px;border:0;background:none;cursor:pointer;padding:0}
+.navgrab i{display:block;width:42px;height:5px;border-radius:3px;background:var(--line);margin:9px auto 0}
+.nsrow{display:flex;align-items:center;gap:6px;cursor:pointer}
+.nst{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
+.nst b{font-size:25px;font-weight:900;line-height:1.15}
+.nst small{font-size:13px;color:var(--soft)}
+.nst.wide{flex:2;align-items:flex-start}
+.nst.wide b{font-size:20px}
+.nend{flex:none;min-width:78px;min-height:50px;margin-left:6px;border:0;border-radius:16px;background:var(--red);color:#fff;font:inherit;font-weight:900;font-size:17px;cursor:pointer}
+.nto{margin:8px 0 2px;font-size:13px;color:var(--soft);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navmore{display:none;max-height:min(46vh,460px);overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
+.navsheet.open .navmore{display:block}
+.navcard h4{margin:14px 0 4px;font-size:15px}
+.navg{margin:10px 0 0;font-size:14px}
+.navg a{color:var(--soft);font-weight:700}
