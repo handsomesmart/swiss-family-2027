@@ -1,0 +1,530 @@
+{
+  const T = TRIP;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const enc = encodeURIComponent;
+  const WEEK = "日一二三四五六";
+  const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+  const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const wd = s => WEEK[parse(s).getDay()];
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysLeft = Math.round((parse(T.depart || T.start) - today0) / 864e5);
+  const during = todayKey >= T.start && todayKey <= T.end;
+
+  const mapQ = q => `https://www.google.com/maps/search/?api=1&query=${enc(q)}`;
+  const dirQ = (a, b) => `https://www.google.com/maps/dir/?api=1&origin=${enc(a)}&destination=${enc(b)}&travelmode=transit`;
+  const wxQ = q => `https://www.google.com/search?q=${enc(q + " 天氣")}`;
+  const modeCls = h => ({ "火車": "train", "登山火車": "train", "船": "boat", "巴士": "bus", "纜車": "cable", "飛機": "plane", "飛行傘": "fly", "雪橇": "sled" }[h] || "");
+  const clean = s => s.replace(/（.*?）/g, "").trim();
+
+  // ---------- 溫度刻度 ----------
+  const LO = -16, HI = 8;
+  const pct = v => ((v - LO) / (HI - LO)) * 100;
+
+  // ---------- 首頁 ----------
+  $("title").textContent = T.title;
+  $("meta").textContent = `${T.dates}・家族冬季旅行`;
+  if (daysLeft > 0) $("count").innerHTML = `<span class="count">還有 ${daysLeft} 天出發</span>`;
+  else if (daysLeft === 0) $("count").innerHTML = `<span class="count">今天出發，一路平安！</span>`;
+  else if (during) $("count").innerHTML = `<span class="count">旅行第 ${Math.round((today0 - parse(T.start)) / 864e5) + 1} 天</span>`;
+
+  // 有 cover.jpg 就換成照片
+  const cover = new Image();
+  cover.alt = "";
+  cover.onload = () => $("hero").querySelector("svg").after(cover); // 放在插畫上面、文字下面
+  // Netlify 版的照片在加密資料裡（COVER），其他情況讀 cover.jpg
+  cover.src = typeof COVER !== "undefined" ? COVER : "cover.jpg";
+
+  const todayDay = T.days.find(d => d.date === todayKey);
+  const coldest = T.days.reduce((a, b) => (b.wx.low < a.wx.low ? b : a));
+
+  $("homebody").innerHTML = `
+    ${todayDay ? `<div class="box today"><div class="k">今天 ${md(todayDay.date)}（${wd(todayDay.date)}）</div>
+      <h3 style="font-size:24px;margin:4px 0 12px">${esc(todayDay.title)}</h3>
+      <a class="btn" href="#days" data-jump="${todayDay.date}">看今天的行程</a></div>` : ""}
+    <button type="button" class="box a2card" id="a2btn">
+      <img src="icon-180.png" alt="" width="56" height="56">
+      <span><b>加到手機桌面</b><small>以後點桌面上的「瑞士」就能打開，不用找網址</small></span>
+    </button>
+    <div class="box">
+      <h3>路線</h3>
+      <div class="route">${T.route.map((r, i) => `${i ? '<span class="arr">→</span>' : ""}<div class="stop"><b>${esc(r.city)}</b><small>${r.nights} 晚</small></div>`).join("")}</div>
+      <p class="note">${esc(T.people)}</p>
+    </div>
+    <div class="box">
+      <h3>航班</h3>
+      <div class="flights">${T.flights.map(f => `<div><b>${esc(f.label)}</b><span>${esc(f.text)}</span></div>`).join("")}</div>
+      ${T.transfer ? `<details class="guide"><summary>香港轉機怎麼走</summary><ol class="steps">${T.transfer.map(s => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}
+      ${T.airline ? `<div class="glinks"><a class="btn ghost" href="${esc(T.airline.href)}" target="_blank" rel="noopener">${esc(T.airline.n)}・線上報到、查航班 ↗</a></div>` : ""}
+    </div>
+    <div class="box">
+      <h3 id="wxh">天氣一覽（二月平均氣溫）</h3>
+      <div id="wxnow"></div>
+      <div class="wxall">${T.days.map(d => `
+        <a class="wxrow" href="#days" data-jump="${d.date}">
+          <span class="d">${md(d.date)}</span>
+          <span class="p">${esc(clean(d.wx.place))}</span>
+          <span class="r"><i style="left:${pct(d.wx.low)}%;width:${pct(d.wx.high) - pct(d.wx.low)}%"></i></span>
+          <span class="v">${d.wx.low}～${d.wx.high}°</span>
+        </a>`).join("")}
+      </div>
+      <p class="note" id="wxsrc" hidden></p>
+      <p class="note">最冷的是 ${md(coldest.date)} ${esc(clean(coldest.wx.place))}，約 ${coldest.wx.low}°C。溫度是當地二月的約略平均值，實際天氣請出發前看預報。</p>
+      <p class="note">${esc(T.daylight)}</p>
+    </div>
+    <a class="box gamecard" href="#game">
+      <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M8 20 Q32 2 56 20 Q32 14 8 20Z" fill="#d23a2c"/><rect x="30" y="8" width="4" height="9" fill="#fff"/><rect x="27.5" y="10.5" width="9" height="4" fill="#fff"/><path d="M10 20 L30 38 M54 20 L34 38" stroke="#5d6b78" stroke-width="1.2"/><rect x="28" y="36" width="8" height="9" rx="2" fill="#17324d"/></svg>
+      <div><b>等車無聊？玩飛行傘大冒險</b><small>不用網路也能玩</small></div>
+    </a>`;
+
+  // ---------- 加到手機桌面 ----------
+  // iPhone 不允許網頁自己裝到桌面，只能顯示步驟；Android 的 Chrome 可以直接跳出安裝視窗
+  {
+    const ua = navigator.userAgent;
+    const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua);
+    const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    const btn = $("a2btn");
+    let bip = window.__bip || null;
+    addEventListener("beforeinstallprompt", e => { e.preventDefault(); bip = e; });
+    addEventListener("appinstalled", () => { btn.hidden = true; });
+    if (window.claude?.use || standalone) btn.hidden = true;
+    const SHARE = `<svg class="ico" viewBox="0 0 24 24" aria-label="分享圖示"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>`;
+    btn.addEventListener("click", async () => {
+      if (bip) {
+        // 一個安裝視窗只能跳一次；跳不出來就改顯示步驟
+        const ev = bip; bip = null;
+        try {
+          await ev.prompt();
+          const r = await ev.userChoice;
+          if (r?.outcome === "accepted") btn.hidden = true;
+          return;
+        } catch (e) {}
+      }
+      const steps = isIOS ? [
+        inApp ? "現在是在 LINE 這類 App 裡開的網頁，先點右上角或右下角的選單，選「用 Safari 開啟」。" : "確認是用 Safari 打開這個網頁。",
+        `點「分享」按鈕 ${SHARE}，在畫面最下方。新版 iPhone 要先點右下角的「⋯」，再點「分享」。`,
+        "往下滑，點「加入主畫面」。",
+        "名稱已經是「瑞士」，按右上角的「新增」就完成了。"
+      ] : [
+        inApp ? "現在是在 LINE 這類 App 裡開的網頁，先點右上角的選單，選「用瀏覽器開啟」。" : "用 Chrome 打開這個網頁。",
+        "點右上角的「⋮」選單。",
+        "點「加到主畫面」或「安裝應用程式」。",
+        "名稱是「瑞士」，按「新增」或「安裝」就完成了。"
+      ];
+      $("a2steps").innerHTML = steps.map(s => `<li>${s}</li>`).join("");
+      $("a2note").textContent = isIOS
+        ? "從桌面的「瑞士」第一次打開時，要再輸入一次密碼，因為 iPhone 會把桌面上的網站和 Safari 分開記住。"
+        : "裝好後從桌面的「瑞士」打開，會像 App 一樣全螢幕。";
+      $("a2hs").hidden = false;
+    });
+    const close = () => { $("a2hs").hidden = true; };
+    $("a2x").addEventListener("click", close);
+    $("a2ok").addEventListener("click", close);
+    $("a2hs").addEventListener("click", e => { if (e.target.id === "a2hs") close(); });
+  }
+
+  // ---------- 交通面板（班次、月台、比較） ----------
+  const TR = typeof TRANSIT !== "undefined" ? TRANSIT : {};
+  const TR_DATE = typeof TRANSIT_UPDATED !== "undefined" ? TRANSIT_UPDATED : "";
+  const CAT = { IC: "城際列車", ICE: "高速列車", EC: "國際列車", IR: "快車", RE: "區域快車", R: "區間車", S: "S-Bahn", PE: "景觀列車", EXT: "加班車", BAT: "船", B: "巴士", BUS: "巴士", T: "電車", PB: "空中纜車", GB: "纜車", CC: "登山火車", FUN: "纜索鐵道" };
+  const plTxt = (cat, p) => !p ? "" : cat === "BAT" ? `碼頭 ${p}` : (cat === "B" || cat === "BUS") ? `站位 ${p}` : `第 ${p} 月台`;
+  const dur = m => m == null ? "" : m < 60 ? `${m} 分` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ""}`;
+  const rides = o => o.legs.filter(l => !l.walk);
+  const chgTxt = o => o.chg ? `轉 ${o.chg} 次` : "直達";
+  const lineTxt = o => rides(o).map(l => `${l.cat} ${l.num}`.trim()).join(" → ");
+  const firstCat = o => rides(o)[0]?.cat || "";
+  const costCls = c => ({ pass: "ok", pay: "pay", check: "chk" }[c?.kind] || "chk");
+  const costTag = c => c ? `<span class="cost ${costCls(c)}">${c.kind === "pass" ? "已含" : c.kind === "pay" ? "另購" : "現場確認"}</span>` : "";
+  // 纜車這類隨到隨搭：班次間隔都在 3 分鐘內
+  const continuous = os => os.length > 2 && os.every((o, i) => !i || (toMin(o.dep) - toMin(os[i - 1].dep)) <= 3);
+  const toMin = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+
+  const legList = o => `<ol class="legs">${o.legs.map(l => l.walk
+    ? `<li class="walk">走路${l.min ? `約 ${l.min} 分鐘` : ""}：${esc(l.from)} → ${esc(l.to)}</li>`
+    : `<li><div class="lt"><b>${esc(l.cat)} ${esc(l.num)}</b><span>${esc(CAT[l.cat] || "")}${l.dir ? `・往 ${esc(l.dir)}` : ""}</span></div>
+        <div class="lr"><span class="tm">${esc(l.dep)}</span><span class="sn">${esc(l.from)}</span>${l.depPl ? `<i class="pl">${esc(plTxt(l.cat, l.depPl))}</i>` : ""}</div>
+        <div class="lr"><span class="tm">${esc(l.arr)}</span><span class="sn">${esc(l.to)}</span>${l.arrPl ? `<i class="pl">${esc(plTxt(l.cat, l.arrPl))}</i>` : ""}</div></li>`).join("")}</ol>`;
+
+  const panel = (tr, id) => {
+    const routes = tr.routes.filter(r => r.opts.length);
+    if (!routes.length) return "";
+    const main = routes[0], best = main.opts[0];
+    const cont = continuous(main.opts);
+    const maxMin = Math.max(...routes.map(r => r.opts[0].min || 0));
+    return `<div class="tp">
+      <div class="tph">建議搭這班 ${costTag(main.cost)}</div>
+      ${routes.length > 1 ? `<div class="rname">${esc(main.name)}</div>` : ""}
+      <div class="best"><span>${esc(best.dep)}</span><em>→</em><span>${esc(best.arr)}</span><small>${dur(best.min)}・${chgTxt(best)}</small></div>
+      ${cont ? `<p class="cont">隨到隨搭的纜車，約每 1–2 分鐘一班。</p>` : ""}
+      ${legList(best)}
+      ${main.cost ? `<p class="ctext">${esc(main.cost.text)}</p>` : ""}
+      ${routes.length > 1 ? `
+        <div class="tph" style="margin-top:14px">比較交通方式</div>
+        <div class="cmp">${routes.map(r => { const o = r.opts[0]; return `
+          <div class="crow">
+            <div class="cn">${esc(r.name)} ${costTag(r.cost)}</div>
+            <div class="cbar"><i style="width:${maxMin ? Math.max(8, (o.min / maxMin) * 100) : 0}%"></i><span>${dur(o.min)}</span></div>
+            <div class="cm">最早 ${esc(o.dep)} 出發・${chgTxt(o)}・${esc(lineTxt(o))}</div>
+          </div>`; }).join("")}</div>` : ""}
+      ${cont ? "" : routes.map(r => r.opts.length > 1 || routes.length > 1 ? `
+        <details class="more"><summary>${routes.length > 1 ? esc(r.name) + "：" : ""}全部 ${r.opts.length} 個班次</summary>
+          ${r.opts.map(o => `<details class="opt"><summary><b>${esc(o.dep)} → ${esc(o.arr)}</b><span>${dur(o.min)}・${chgTxt(o)}・${esc(plTxt(firstCat(o), o.depPl)) || esc(lineTxt(o))}</span></summary>${legList(o)}</details>`).join("")}
+        </details>` : "").join("")}
+      ${window.claude?.use ? "" : `<button type="button" class="livebtn" data-live="${esc(id)}">查即時班次與誤點</button><div class="live" id="live-${esc(id)}"></div>`}
+      <p class="src">班次與月台：SBB 官方時刻表（${esc(TR_DATE)} 查詢）。月台可能臨時更改，以車站看板和 SBB App 為準。</p>
+    </div>`;
+  };
+
+  // 即時班次（只在一般瀏覽器可用；Claude 裡的網頁不能連外）
+  const liveRun = async (id, btn) => {
+    const tr = TR[id], r0 = tr?.routes?.[0], box = $("live-" + id);
+    if (!r0 || !box) return;
+    const isToday = todayKey === tr.date;
+    const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const first = r0.opts[0]?.dep || "08:00";
+    const fm = Math.max(0, toMin(first) - 10);
+    const t0 = isToday ? nowHM : `${String(Math.floor(fm / 60)).padStart(2, "0")}:${String(fm % 60).padStart(2, "0")}`;
+    btn.disabled = true; btn.textContent = "查詢中…";
+    try {
+      const u = new URL("https://transport.opendata.ch/v1/connections");
+      u.searchParams.set("from", r0.from); u.searchParams.set("to", r0.to);
+      u.searchParams.set("date", isToday ? todayKey : tr.date); u.searchParams.set("time", t0); u.searchParams.set("limit", "5");
+      if (r0.via) u.searchParams.append("via[]", r0.via);
+      for (const md of r0.modes || []) u.searchParams.append("transportations[]", md);
+      const d = await (await fetch(u)).json();
+      const cs = d.connections || [];
+      if (!cs.length) { box.innerHTML = `<p class="err">查不到班次，可能停駛或取消，請看 SBB App 或車站看板。</p>`; }
+      else box.innerHTML = `${isToday ? "" : `<p class="src">誤點和改月台只有當天查得到，現在顯示的是最新時刻表。</p>`}
+        <ul class="liverows">${cs.map(c => {
+          const f = c.from, delay = f.delay || 0, pp = f.prognosis?.platform;
+          const legs = c.sections.filter(s => s.journey).map(s => `${s.journey.category} ${s.journey.number}`).join(" → ");
+          return `<li><b>${esc((f.departure || "").slice(11, 16))} → ${esc((c.to.arrival || "").slice(11, 16))}</b>
+            ${delay ? `<span class="late">誤點 ${esc(delay)} 分</span>` : ""}
+            ${pp && pp !== f.platform ? `<span class="late">改到 ${esc(pp)} 月台</span>` : f.platform ? `<span class="plx">第 ${esc(f.platform)} 月台</span>` : ""}
+            <small>${esc(legs)}・${c.transfers ? `轉 ${esc(c.transfers)} 次` : "直達"}</small></li>`;
+        }).join("")}</ul>`;
+      btn.textContent = "重新查詢";
+    } catch {
+      box.innerHTML = `<p class="err">連不上時刻表，請檢查網路或改用 SBB App。</p>`;
+      btn.textContent = "再試一次";
+    }
+    btn.disabled = false;
+  };
+
+  // ---------- 每日行程 ----------
+  // Swiss Travel Pass 標示：從「車票」說明判斷
+  const passBadge = p => {
+    if (!p || /來回票/.test(p)) return "";
+    if (/開始用/.test(p)) return `<span class="pass ok">Pass 免費</span>`;
+    const [cls, txt] = /半價/.test(p) ? ["half", "Pass 半價"] : /折扣/.test(p) ? ["half", "Pass 可能有折扣"]
+      : /另外買票|另購|沒有折扣/.test(p) ? ["pay", "要另外買票"] : /可搭|已包含|含/.test(p) ? ["ok", "Pass 免費"] : ["", ""];
+    return txt ? `<span class="pass ${cls}">${txt}</span>` : "";
+  };
+  const ticket = r => {
+    const tr = r.id && TR[r.id];
+    const os = tr ? tr.routes[0].opts : [];
+    const realDur = os.length ? (() => { const ms = os.map(o => o.min); const a = Math.min(...ms), b = Math.max(...ms); return a === b ? dur(a) : `${dur(a)}～${dur(b)}`; })() : "";
+    return `
+    <div class="ticket">
+      <div class="top">
+        <div class="st"><small>出發</small><b>${esc(r.from)}</b></div>
+        <div class="arrow">➜</div>
+        <div class="st to"><small>到達</small><b>${esc(r.to)}</b></div>
+      </div>
+      ${passBadge(r.pass)}
+      <dl>
+        ${r.line ? `<dt>車種</dt><dd>${esc(r.line)}</dd>` : ""}
+        ${realDur || r.dur ? `<dt>車程</dt><dd class="dur">${esc(realDur || r.dur)}</dd>` : ""}
+        ${r.change ? `<dt>轉車</dt><dd>${esc(r.change)}</dd>` : ""}
+        ${r.pass ? `<dt>車票</dt><dd>${esc(r.pass)}</dd>` : ""}
+      </dl>
+      ${r.alt ? `<p class="alt">備案：${esc(r.alt)}</p>` : ""}
+      ${tr ? panel(tr, r.id) : ""}
+      <div class="go"><a href="${dirQ(clean(r.from), clean(r.to))}" target="_blank" rel="noopener">Google 地圖路線</a></div>
+    </div>`;
+  };
+
+  // 景點介紹：每天每個景點只出現一次，優先放在景點本身（不是「A → B」的交通那一項）
+  const aboutMap = new Map();
+  for (const d of T.days) {
+    for (const a of T.about || []) {
+      const hits = d.items.filter(it => it.what.includes(a.key));
+      if (!hits.length) continue;
+      const best = hits.find(it => !/→|^前往|^返回/.test(it.what)) || hits[0];
+      if (!aboutMap.has(best)) aboutMap.set(best, a);
+    }
+  }
+  const aboutAt = (d, it) => aboutMap.get(it);
+
+  $("datebar").innerHTML = T.days.map(d =>
+    `<button type="button" data-jump="${d.date}" class="${d.date === todayKey ? "now" : ""}">${md(d.date)}<small>${wd(d.date)}</small></button>`).join("");
+
+  $("daylist").innerHTML = T.days.map((d, i) => {
+    const w = d.wx;
+    return `
+    <article class="day ${d.date === todayKey ? "now" : ""}" id="d-${d.date}">
+      <div class="dayhead">
+        <div class="n">第 ${i + 1} 天・${md(d.date)}（${wd(d.date)}）
+          ${d.date === todayKey ? '<span class="tag today">今天</span>' : ""}
+          ${d.tag ? `<span class="tag">${esc(d.tag)}</span>` : ""}</div>
+        <h3>${esc(d.title)}</h3>
+      </div>
+      <div class="wx">
+        <div class="deg">${w.low}～${w.high}°C<small>${esc(w.place)}</small></div>
+        <div class="scale"><i style="left:${pct(w.low)}%;width:${pct(w.high) - pct(w.low)}%"></i><em style="left:${pct(0)}%">0°</em></div>
+        ${w.fc ? `<div class="fc">預報：${esc(w.fc)}</div>` : ""}
+        <p>${esc(w.tip)}</p>
+        <div class="wxres" id="wx-${d.date}"></div>
+        <button type="button" class="wxbtn" data-wx="${d.date}" hidden>用 Claude 查最新預報</button>
+        <a href="${wxQ(w.q)}" target="_blank" rel="noopener">看 ${esc(w.q)} 即時天氣預報 ›</a>
+      </div>
+      <div class="extra ${d.extra?.length ? "" : "free"}"><b>${d.extra?.length ? "今天要另外付費" : "今天的交通都含在 Swiss Travel Pass"}</b>${d.extra?.length ? `<ul>${d.extra.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>
+      ${d.choose ? `<div class="choose"><div class="h"><span>如果…</span><span>就…</span></div>${d.choose.map(c => `<div><span>${esc(c.if)}</span><b>${esc(c.go)}</b></div>`).join("")}</div>` : ""}
+      <ul class="items">${d.items.map(it => `
+        <li>
+          <div class="t">${esc(it.t)}</div>
+          <div>
+            <div class="w">${esc(it.what)}${it.star ? '<span class="star">★</span>' : ""}</div>
+            ${it.note ? `<div class="nt">${esc(it.note)}</div>` : ""}
+            <div class="row">
+              ${it.how ? `<span class="mode ${modeCls(it.how)}">${esc(it.how)}</span>` : ""}
+              ${it.map ? `<a class="maplink" href="${mapQ(it.map)}" target="_blank" rel="noopener">地圖 ›</a>` : ""}
+            </div>
+            ${(() => { const a = aboutAt(d, it); return a ? `<details class="guide about"><summary>認識這裡</summary><p>${esc(a.t)}</p></details>` : ""; })()}
+          </div>
+          ${it.ride ? ticket(it.ride) : ""}
+          ${it.info ? `<details class="info"><summary>${esc(it.info.name)}・費用和訂位</summary>
+            <dl>${it.info.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+            <div class="go">${it.info.links.map(l => `<a href="${esc(l.href)}"${/^https/.test(l.href) ? ' target="_blank" rel="noopener"' : ""}>${esc(l.t)}</a>`).join("")}</div>
+          </details>` : ""}
+        </li>`).join("")}
+      </ul>
+      ${d.tips?.length ? `<ul class="tips">${d.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+    </article>`;
+  }).join("");
+
+  // ---------- 住宿 ----------
+  const todo = '<span class="todo">待補</span>';
+  $("staylist").innerHTML = T.stays.map(s => {
+    const nights = Math.round((parse(s.to) - parse(s.from)) / 864e5);
+    const here = todayKey >= s.from && todayKey < s.to;
+    return `
+    <div class="stay ${here ? "now" : ""}">
+      <div class="sh"><b>${esc(s.city)}</b><span>${md(s.from)}（${wd(s.from)}）– ${md(s.to)}（${wd(s.to)}）・${nights} 晚</span></div>
+      <dl>
+        <dt>名稱</dt><dd>${s.name ? esc(s.name) : todo}</dd>
+        <dt>地址</dt><dd>${s.address ? `<a href="${mapQ(s.map || s.address)}" target="_blank" rel="noopener">${esc(s.address)}</a>` : todo}</dd>
+        <dt>入住</dt><dd>${md(s.from)}（${wd(s.from)}）・${s.checkin ? esc(s.checkin) : `時間${todo}`}</dd>
+        <dt>退房</dt><dd>${md(s.to)}（${wd(s.to)}）</dd>
+        ${s.phone ? `<dt>電話</dt><dd><a href="tel:${esc(s.phone.replace(/\s/g, ""))}">${esc(s.phone)}</a></dd>` : ""}
+        ${s.note ? `<dt>備註</dt><dd>${esc(s.note)}</dd>` : ""}
+        ${s.link ? `<dt>網頁</dt><dd><a href="${esc(s.link.href)}" target="_blank" rel="noopener">${esc(s.link.t)} ↗</a></dd>` : ""}
+      </dl>
+      ${s.found ? `<p class="found">${esc(s.found)}</p>` : ""}
+    </div>`;
+  }).join("");
+
+  // ---------- 行李 ----------
+  const store = {
+    get(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  let checked = new Set(store.get("swiss27-pack", []));
+  let custom = store.get("swiss27-custom", []);
+
+  const drawPack = () => {
+    const groups = [...T.packing];
+    if (custom.length) groups.push({ group: "自己加的", items: custom, mine: true });
+    let all = 0, done = 0;
+    $("packlist").innerHTML = groups.map(g => {
+      const n = g.items.filter(x => checked.has(g.group + ":" + x)).length;
+      all += g.items.length; done += n;
+      return `<div class="grp"><h3>${esc(g.group)}<small>${n} / ${g.items.length}</small></h3>
+        ${g.items.map(x => {
+          const id = g.group + ":" + x;
+          return `<label class="chk"><input type="checkbox" data-id="${esc(id)}" ${checked.has(id) ? "checked" : ""}><span>${esc(x)}</span>${g.mine ? `<button class="del" type="button" data-del="${esc(x)}">刪除</button>` : ""}</label>`;
+        }).join("")}</div>`;
+    }).join("");
+    $("bar").style.width = all ? (done / all) * 100 + "%" : "0";
+    $("progtxt").textContent = done === all && all ? `全部準備好了！${done} / ${all}` : `已準備 ${done} / ${all}`;
+  };
+
+  $("packlist").addEventListener("change", e => {
+    const id = e.target.dataset.id;
+    if (!id) return;
+    e.target.checked ? checked.add(id) : checked.delete(id);
+    store.set("swiss27-pack", [...checked]);
+    drawPack();
+  });
+  $("packlist").addEventListener("click", e => {
+    const x = e.target.dataset.del;
+    if (x == null) return;
+    e.preventDefault();
+    custom = custom.filter(c => c !== x);
+    checked.delete("自己加的:" + x);
+    store.set("swiss27-custom", custom);
+    store.set("swiss27-pack", [...checked]);
+    drawPack();
+  });
+  $("addform").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = $("addinput").value.trim();
+    if (v && !custom.includes(v)) { custom.push(v); store.set("swiss27-custom", custom); drawPack(); }
+    $("addinput").value = "";
+  });
+  let resetArmed = null;
+  $("reset").addEventListener("click", () => {
+    if (!resetArmed) {
+      $("reset").textContent = "確定全部取消？再按一次";
+      resetArmed = setTimeout(() => { resetArmed = null; $("reset").textContent = "全部取消打勾"; }, 4000);
+      return;
+    }
+    clearTimeout(resetArmed); resetArmed = null;
+    checked = new Set(); store.set("swiss27-pack", []);
+    $("reset").textContent = "全部取消打勾";
+    drawPack();
+  });
+  drawPack();
+
+  // ---------- 天氣預報（Claude 上網查，結果存在這支手機） ----------
+  const WXKEY = "swiss27-wx";
+  const wxSaved = (() => { try { return JSON.parse(localStorage.getItem(WXKEY)) || {}; } catch { return {}; } })();
+  const drawWx = date => {
+    const r = wxSaved[date], box = $("wx-" + date);
+    if (!r || !box) return;
+    const links = (Array.isArray(r.src) ? r.src : []).filter(s => /^https:\/\//.test(s?.url || "")).slice(0, 3);
+    box.innerHTML = `<div class="fc">預報：${esc(r.fc)}</div>
+      ${r.note ? `<div class="wxnote">${esc(r.note)}</div>` : ""}
+      <div class="wxmeta">Claude 查詢於 ${esc(r.at)}${links.length ? "・來源：" + links.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || "網頁")}</a>`).join("、") : ""}</div>`;
+  };
+  T.days.forEach(d => drawWx(d.date));
+
+  // 在一般瀏覽器（例如 Netlify 上）：直接用 Open-Meteo 抓即時預報
+  const IN_CLAUDE = !!window.claude?.use;
+  const WMO = c => c === 0 ? "晴" : c === 1 ? "大致晴朗" : c === 2 ? "晴時多雲" : c === 3 ? "陰" : c <= 48 ? "有霧" : c <= 57 ? "毛毛雨" : c <= 67 ? "下雨" : c <= 77 ? "下雪" : c <= 82 ? "陣雨" : c <= 86 ? "陣雪" : "雷雨";
+  // 每小時更新一次：首頁的天氣一覽換成預報，今天顯示現在氣溫
+  const WICON = c => c <= 1 ? "☀️" : c === 2 ? "⛅" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 || (c >= 80 && c <= 82) ? "🌧️" : c <= 86 ? "🌨️" : "⛈️";
+  if (!IN_CLAUDE) {
+    const ds = T.days.filter(d => d.wx.lat);
+    let wxAt = 0;
+    const loadWx = () => {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${ds.map(d => d.wx.lat).join(",")}&longitude=${ds.map(d => d.wx.lon).join(",")}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=Europe%2FZurich&forecast_days=16`;
+      fetch(url).then(r => r.json()).then(res => {
+        const list = Array.isArray(res) ? res : [res];
+        if (!list[0]?.daily) return;
+        wxAt = Date.now();
+        const n = new Date();
+        const at = `${n.getMonth() + 1}/${n.getDate()} ${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
+        let nFc = 0;
+        ds.forEach((d, i) => {
+          const r = list[i], dl = r?.daily, box = $("wx-" + d.date);
+          if (!dl) return;
+          const k = dl.time.indexOf(d.date);
+          const isToday = d.date === todayKey && r.current;
+          if (box) {
+            if (k < 0) box.innerHTML = `<div class="wxmeta">出發前 16 天內，這裡會自動顯示當天的天氣預報。</div>`;
+            else {
+              const rain = dl.precipitation_probability_max?.[k];
+              box.innerHTML = `${isToday ? `<div class="fc now">現在 ${WICON(r.current.weather_code)} ${Math.round(r.current.temperature_2m)}°C・${WMO(r.current.weather_code)}（體感 ${Math.round(r.current.apparent_temperature)}°C）</div>` : ""}
+                <div class="fc">預報：${WMO(dl.weather_code[k])} ${Math.round(dl.temperature_2m_min[k])}～${Math.round(dl.temperature_2m_max[k])}°C${rain != null ? `・降雨／雪機率 ${rain}%` : ""}</div>
+                <div class="wxmeta">Open-Meteo 即時預報・每小時更新・${at}</div>`;
+            }
+          }
+          // 首頁那一列
+          const row = document.querySelector(`#homebody .wxrow[data-jump="${d.date}"]`);
+          if (row && k >= 0) {
+            nFc++;
+            const lo = Math.round(dl.temperature_2m_min[k]), hi = Math.round(dl.temperature_2m_max[k]);
+            const bar = row.querySelector(".r i");
+            bar.style.left = `${Math.max(0, pct(lo))}%`; bar.style.width = `${Math.max(2, Math.min(100, pct(hi)) - Math.max(0, pct(lo)))}%`;
+            row.querySelector(".v").textContent = `${lo}～${hi}°`;
+            row.querySelector(".p").textContent = `${WICON(dl.weather_code[k])} ${clean(d.wx.place)}`;
+            row.classList.add("fc");
+          }
+          if (isToday && $("wxnow")) {
+            const rain = k >= 0 ? dl.precipitation_probability_max?.[k] : null;
+            $("wxnow").innerHTML = `<div class="wxnowbox"><div class="big">${WICON(r.current.weather_code)} ${Math.round(r.current.temperature_2m)}°C</div>
+              <div><b>現在 ${esc(clean(d.wx.place))}</b><small>${WMO(r.current.weather_code)}・體感 ${Math.round(r.current.apparent_temperature)}°C・風 ${Math.round(r.current.wind_speed_10m)} km/h</small>
+              ${k >= 0 ? `<small>今天 ${Math.round(dl.temperature_2m_min[k])}～${Math.round(dl.temperature_2m_max[k])}°C${rain != null ? `・降雨／雪機率 ${rain}%` : ""}</small>` : ""}</div></div>`;
+          }
+        });
+        if (nFc) {
+          $("wxh").textContent = "天氣一覽";
+          $("wxsrc").hidden = false;
+          $("wxsrc").textContent = `有圖示的日子是 Open-Meteo 即時預報（每小時自動更新，${at}），其他日子還是二月平均氣溫。`;
+        }
+      }).catch(() => {});
+    };
+    loadWx();
+    setInterval(() => { if (document.visibilityState === "visible") loadWx(); }, 3600e3);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - wxAt > 3600e3) loadWx(); });
+    addEventListener("online", () => { if (Date.now() - wxAt > 600e3) loadWx(); });
+  }
+
+  const sampleP = IN_CLAUDE ? window.claude.use("sample").catch(() => null) : Promise.resolve(null);
+  sampleP.then(async s => {
+    const lim = s ? await s.limits?.().catch(() => null) : null;
+    if (!lim?.webSearch) return;
+    document.querySelectorAll(".wxbtn").forEach(b => { b.hidden = false; });
+  });
+  $("daylist").addEventListener("click", e => {
+    const lb = e.target.closest(".livebtn");
+    if (lb && !lb.disabled) liveRun(lb.dataset.live, lb);
+  });
+  $("daylist").addEventListener("click", async e => {
+    const b = e.target.closest(".wxbtn");
+    if (!b || b.disabled) return;
+    const day = T.days.find(d => d.date === b.dataset.wx);
+    const s = await sampleP;
+    if (!s || !day) return;
+    b.disabled = true;
+    b.textContent = "查詢中…";
+    try {
+      const r = await s.json(
+        `查詢瑞士 ${day.wx.q} 在 ${day.date} 的天氣預報。` +
+        `如果這天還超出預報範圍，就說明還太早，並改給目前最新的天氣預報（註明是哪一天）。\n` +
+        `只回傳 JSON：{"fc":"一句繁體中文：日期、天氣、最低～最高溫，例如：2/9 晴時多雲 -12～-5°C","note":"給旅客的一句繁體中文提醒（下雪、強風、纜車可能停駛等），沒有就空字串","src":[{"title":"來源網站名稱","url":"https://..."}]}`,
+        { webSearch: true });
+      const n = new Date();
+      wxSaved[day.date] = { fc: String(r?.fc ?? ""), note: String(r?.note ?? ""), src: r?.src, at: `${n.getMonth() + 1}/${n.getDate()} ${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}` };
+      try { localStorage.setItem(WXKEY, JSON.stringify(wxSaved)); } catch {}
+      drawWx(day.date);
+      b.textContent = "再查一次";
+    } catch (err) {
+      b.textContent = err?.code === "rate_limited" ? "查詢次數暫時用完，稍後再試" : "查不到，再試一次";
+    }
+    b.disabled = false;
+  });
+
+  // ---------- 相簿 ----------
+  $("albumbtn").href = T.album;
+
+  // 給 food.js 共用
+  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store };
+
+  // ---------- 分頁切換 ----------
+  const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots"];
+  let jumpTo = null;
+  const show = () => {
+    const p = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "home";
+    document.querySelectorAll("section.page").forEach(s => s.classList.toggle("on", s.id === p));
+    document.querySelectorAll("nav.tabs a").forEach(a => a.classList.toggle("on", a.dataset.p === p));
+    const target = p === "days" ? (jumpTo || (during ? todayKey : null)) : null;
+    jumpTo = null;
+    if (p === "food") window.dispatchEvent(new Event("foodopen"));
+    window.dispatchEvent(new CustomEvent("pageopen", { detail: p }));
+    if (target && $("d-" + target)) requestAnimationFrame(() => $("d-" + target).scrollIntoView({ block: "start" }));
+    else window.scrollTo(0, 0);
+  };
+  document.addEventListener("click", e => {
+    const j = e.target.closest("[data-jump]");
+    if (!j) return;
+    if (location.hash === "#days") { e.preventDefault(); $("d-" + j.dataset.jump)?.scrollIntoView({ block: "start", behavior: "smooth" }); }
+    else jumpTo = j.dataset.jump;
+  });
+  window.addEventListener("hashchange", show);
+  show();
+}

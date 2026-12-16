@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>瑞士</title>
+<meta name="claude:search" content="一個給家人用手機看的瑞士冬季旅行網站，有封面、每日行程時間軸、每段火車的車票卡與交通面板（建議班次、車次、月台、轉車步驟、不同交通方式的時間與費用比較）、每天的天氣、穿衣提醒與預報查詢、住宿資訊、依定位和餐點類型找附近美食並顯示前往方式、飛行傘看天氣二選一、全家共用的記帳本（自動換算台幣）、可以打勾的行李清單、連到雲端資料夾的共用相簿，以及拍照翻譯、語音翻譯和德法語常用句。溫暖的雪山插畫風格，底部有分頁選單，類似旅遊行程手冊或旅行 App。">
+<meta name="theme-color" content="#17324d">
+<meta name="robots" content="noindex, nofollow">
+<!-- 加到手機桌面：名稱「瑞士」和圖示 -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="瑞士">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ================= 首頁 ================= -->
+<section class="page" id="home">
+  <div class="hero" id="hero">
+    <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b3654"/><stop offset=".55" stop-color="#6f7fa6"/><stop offset="1" stop-color="#f5b98a"/></linearGradient>
+        <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9a77f"/><stop offset="1" stop-color="#22405f"/></linearGradient>
+        <radialGradient id="glow" cx=".72" cy=".62" r=".35"><stop offset="0" stop-color="#ffd9a0" stop-opacity=".9"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="400" height="300" fill="url(#sky)"/>
+      <rect width="400" height="300" fill="url(#glow)"/>
+      <g fill="#fff" opacity=".8"><circle cx="40" cy="30" r="1.2"/><circle cx="92" cy="18" r=".9"/><circle cx="150" cy="40" r="1"/><circle cx="330" cy="22" r="1.1"/><circle cx="370" cy="52" r=".8"/><circle cx="250" cy="14" r=".9"/></g>
+      <!-- 遠山 -->
+      <path d="M0 190 L40 150 L75 172 L120 128 L165 168 L210 140 L260 170 L300 132 L350 165 L400 140 L400 210 L0 210Z" fill="#a9b3cf"/>
+      <!-- 馬特洪峰形狀的主峰 -->
+      <path d="M150 205 L232 70 L246 78 L318 205Z" fill="#7d89ad"/>
+      <path d="M232 70 L246 78 L318 205 L262 205Z" fill="#5e6a90"/>
+      <path d="M232 70 L246 78 L262 110 L250 104 L240 116 L228 102 L214 112Z" fill="#f4f1ee"/>
+      <path d="M246 78 L262 110 L250 104Z" fill="#d6d9e6"/>
+      <!-- 近山與雪 -->
+      <path d="M0 215 Q60 165 120 200 Q170 225 220 205 Q300 175 400 210 L400 240 L0 240Z" fill="#33506f"/>
+      <path d="M0 215 Q60 165 120 200 L104 196 Q60 182 30 200Z" fill="#e9eef5"/>
+      <path d="M300 184 Q350 178 400 196 L400 204 Q350 190 310 192Z" fill="#e9eef5"/>
+      <!-- 鐵道與小火車 -->
+      <path d="M0 236 L400 226" stroke="#1b2e44" stroke-width="3"/>
+      <g transform="translate(40 213)">
+        <rect x="0" y="6" width="30" height="16" rx="3" fill="#d23a2c"/><rect x="32" y="6" width="30" height="16" rx="3" fill="#d23a2c"/><rect x="64" y="5" width="30" height="16" rx="5" fill="#d23a2c"/>
+        <g fill="#ffd27a"><rect x="4" y="9" width="6" height="5" rx="1"/><rect x="13" y="9" width="6" height="5" rx="1"/><rect x="22" y="9" width="5" height="5" rx="1"/><rect x="36" y="9" width="6" height="5" rx="1"/><rect x="45" y="9" width="6" height="5" rx="1"/><rect x="54" y="9" width="5" height="5" rx="1"/><rect x="68" y="8" width="6" height="5" rx="1"/><rect x="77" y="8" width="6" height="5" rx="1"/><rect x="86" y="8" width="5" height="5" rx="1"/></g>
+        <rect x="0" y="19" width="94" height="3" fill="#8f2219"/>
+      </g>
+      <!-- 湖 -->
+      <rect y="238" width="400" height="62" fill="url(#lake)"/>
+      <g stroke="#ffe2bf" stroke-width="1.5" opacity=".55"><path d="M260 250 h40"/><path d="M240 262 h70"/><path d="M270 275 h28"/></g>
+      <!-- 小木屋 -->
+      <g transform="translate(300 196)">
+        <path d="M-4 18 L22 -2 L48 18Z" fill="#f4f1ee"/>
+        <rect x="2" y="16" width="40" height="26" fill="#7a4a2c"/>
+        <rect x="2" y="16" width="40" height="5" fill="#5e3820"/>
+        <rect x="8" y="24" width="9" height="8" fill="#ffd27a"/><rect x="27" y="24" width="9" height="8" fill="#ffd27a"/>
+        <path d="M-4 18 L22 -2 L48 18 L44 20 L22 3 L0 20Z" fill="#d6d9e6"/>
+      </g>
+      <g fill="#1f3a55"><path d="M352 238 L362 206 L372 238Z"/><path d="M366 238 L378 198 L390 238Z"/><path d="M8 238 L18 210 L28 238Z"/></g>
+    </svg>
+    <div class="txt">
+      <h1 id="title"></h1>
+      <div class="meta" id="meta"></div>
+      <div id="count"></div>
+    </div>
+  </div>
+  <div class="wrap" id="homebody"></div>
+</section>
+
+<!-- ================= 每日行程 ================= -->
+<section class="page" id="days">
+  <div class="dates" id="datebar"></div>
+  <div class="wrap">
+    <div class="pagehead"><h2>每日行程</h2><p>深藍色卡片是搭車資訊，裡面有建議班次、月台和不同交通方式的比較。出發當天再用 SBB Mobile App 確認有沒有誤點或改月台。</p></div>
+    <div id="daylist"></div>
+  </div>
+</section>
+
+<!-- ================= 美食 ================= -->
+<section class="page" id="food">
+  <div class="wrap">
+    <div class="pagehead"><h2>附近美食</h2><p>找附近的餐廳，看完評價選好一家，就告訴你怎麼去。</p></div>
+    <div class="box">
+      <h3>你在哪裡</h3>
+      <button type="button" class="btn big" id="locbtn">用我現在的位置</button>
+      <p class="note" id="locmsg"></p>
+      <label class="spot"><span>或選行程裡的地點</span>
+        <select id="spotsel"></select>
+      </label>
+    </div>
+    <div class="box">
+      <h3>想吃什麼</h3>
+      <div class="langs" id="cuis"></div>
+      <div class="seg" id="sortrow" role="group" aria-label="排序">
+        <button type="button" id="sortopen">營業中優先</button>
+        <button type="button" id="sortnear">距離最近</button>
+      </div>
+    </div>
+    <div id="foodout"></div>
+  </div>
+</section>
+
+<!-- ================= 記帳 ================= -->
+<section class="page" id="money">
+  <div class="wrap">
+    <div class="pagehead"><h2>記帳</h2><p>全家共用一本帳，誰記的大家都看得到，自動換算成台幣。</p></div>
+    <p class="lgstat" id="lgstat"></p>
+    <form class="box" id="lgform" autocomplete="off">
+      <h3>記一筆</h3>
+      <div class="lgamt">
+        <input id="lgamt" type="text" inputmode="decimal" placeholder="金額" aria-label="金額">
+        <div class="seg three" id="lgcur" role="group" aria-label="幣別"></div>
+      </div>
+      <input id="lgitem" class="lgin" type="text" maxlength="60" placeholder="買了什麼（例如：午餐、纜車票）" aria-label="項目">
+      <div class="langs" id="lgcats"></div>
+      <label class="lgl">日期 <input id="lgdate" class="lgin" type="date"></label>
+      <button class="btn big" type="submit">記下來</button>
+      <p class="note" id="lgmsg" aria-live="polite"></p>
+    </form>
+    <div class="box">
+      <h3>總覽</h3>
+      <div id="lgsum"></div>
+    </div>
+    <details class="box guide vatbox">
+      <summary>購物退稅：同一家店買滿 CHF 300 可以退稅</summary>
+      <ol class="steps">
+        <li>同一家店、同一天買滿 CHF 300（含稅），結帳時說「Tax free, please」，出示護照，拿退稅單（Tax Free Form），收據一起收好。</li>
+        <li>東西不要拆封使用，回國時要給海關看。</li>
+        <li>2/15 在蘇黎世機場：先到海關（Customs）出示退稅單、收據和商品蓋章，再辦報到託運。要退稅的東西如果放託運行李，一定要先蓋章再託運。</li>
+        <li>蓋好章後到退稅公司的櫃台（例如 Global Blue、Planet）領錢，或照退稅單上的說明退到信用卡。</li>
+        <li>瑞士的增值稅約 8.1%，扣掉手續費實際退回的會少一些。</li>
+      </ol>
+      <p class="note">記帳時選「購物」，單筆超過 CHF 300 會在上面的總覽提醒你。</p>
+    </details>
+    <div id="lglist"></div>
+    <div class="two lgbtns">
+      <button type="button" class="btn ghost" id="lgsync">重新整理</button>
+      <a class="btn ghost" id="lgsheet" href="#" target="_blank" rel="noopener" hidden>打開試算表</a>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 小遊戲 ================= -->
+<section class="page" id="game">
+  <div class="wrap">
+    <div class="pagehead"><h2>飛行傘大冒險</h2><p>不用網路也能玩，搭飛機、等車時打發時間。</p></div>
+    <div class="gwrap">
+      <canvas id="gcv" aria-label="遊戲畫面"></canvas>
+      <div class="gmenu" id="gmenu">
+        <h3 id="gtitle">準備起飛</h3>
+        <p id="gtext">按住畫面往上飛，放開慢慢往下滑。<br>避開山、小鳥和頂端的雷雨雲，吃巧克力 +10、雪絨花 +25。<br>有 3 顆愛心，碰到會扣一顆。</p>
+        <button type="button" class="btn big" id="gstart">開始</button>
+        <p class="note" id="gbest"></p>
+      </div>
+    </div>
+    <p class="note">電腦上可以按空白鍵飛。</p>
+  </div>
+</section>
+
+<!-- ================= 住宿 ================= -->
+<section class="page" id="stay">
+  <div class="wrap">
+    <div class="pagehead"><h2>住宿資訊</h2><p>點地址可以開地圖導航。</p></div>
+    <div id="staylist"></div>
+  </div>
+</section>
+
+<!-- ================= 行李 ================= -->
+<section class="page" id="pack">
+  <div class="wrap">
+    <div class="pagehead"><h2>行李清單</h2><p>打勾會記在你自己的手機上，每個人各自準備。</p></div>
+    <div class="prog"><div class="bar"><i id="bar"></i></div><p id="progtxt"></p></div>
+    <div id="packlist"></div>
+    <form class="add" id="addform">
+      <input id="addinput" type="text" placeholder="新增項目，例如：眼鏡" aria-label="新增行李項目" autocomplete="off">
+      <button class="btn" type="submit">新增</button>
+    </form>
+    <button class="btn ghost reset" id="reset" type="button">全部取消打勾</button>
+  </div>
+</section>
+
+<!-- ================= 相簿 ================= -->
+<section class="page" id="photos">
+  <div class="wrap">
+    <div class="pagehead"><h2>家族相簿</h2><p>大家拍的照片都放在同一個雲端資料夾。</p></div>
+    <div class="photo-hero">
+      <svg viewBox="0 0 400 170" aria-hidden="true">
+        <rect width="400" height="170" fill="#17324d"/>
+        <g transform="rotate(-8 110 90)"><rect x="50" y="30" width="120" height="120" rx="4" fill="#fff"/><rect x="58" y="38" width="104" height="86" fill="#9cc6ea"/><path d="M58 124 L95 72 L120 100 L135 84 L162 124Z" fill="#5e6a90"/><path d="M95 72 L104 84 L86 84Z" fill="#fff"/></g>
+        <g transform="rotate(6 290 90)"><rect x="230" y="28" width="120" height="120" rx="4" fill="#fff"/><rect x="238" y="36" width="104" height="86" fill="#f5b98a"/><rect x="250" y="90" width="80" height="14" rx="3" fill="#d23a2c"/><rect x="238" y="104" width="104" height="18" fill="#33506f"/></g>
+        <g transform="rotate(-2 200 95)"><rect x="140" y="36" width="120" height="120" rx="4" fill="#fff"/><rect x="148" y="44" width="104" height="86" fill="#6f7fa6"/><path d="M180 130 L200 98 L220 130Z" fill="#f4f1ee"/><rect x="188" y="110" width="24" height="20" fill="#7a4a2c"/><rect x="194" y="116" width="6" height="6" fill="#ffd27a"/></g>
+      </svg>
+    </div>
+    <a class="btn big" id="albumbtn" href="#" target="_blank" rel="noopener">打開雲端相簿（上傳／查看）</a>
+    <div class="box">
+      <h3>用手機上傳照片</h3>
+      <ol class="steps">
+        <li>按上面的紅色按鈕，打開「家族旅行相簿」資料夾。</li>
+        <li>第一次用要登入 Google 帳號（建議先裝好 Google 雲端硬碟 App）。</li>
+        <li>按右下角的「＋」→「上傳」→ 選照片或影片。</li>
+        <li>可以在資料夾裡建「2/9 Zermatt」這種日期資料夾，比較好找。</li>
+      </ol>
+      <p class="note">知道這個連結的人都能上傳和刪除照片，請只分享給家人。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 翻譯 ================= -->
+<section class="page" id="translate">
+  <div class="wrap">
+    <div class="pagehead"><h2>翻譯</h2><p>琉森、因特拉肯、Zermatt、伯恩、蘇黎世說德語；Gruyères 說法語。</p></div>
+
+    <div class="box">
+      <h3>拍照翻譯</h3>
+      <p class="note" style="margin:0 0 12px">拍菜單、告示、車站公告，翻成中文。</p>
+      <div class="two">
+        <label class="btn big" for="camin">拍照</label>
+        <label class="btn big ghost" for="picin">從相簿選</label>
+      </div>
+      <input id="camin" type="file" accept="image/*" capture="environment" hidden>
+      <input id="picin" type="file" accept="image/*" hidden>
+      <div id="camout"></div>
+    </div>
+
+    <div class="box">
+      <h3>說話或打字翻譯</h3>
+      <div class="seg" role="group" aria-label="翻譯方向">
+        <button type="button" id="dirout" class="on">中文 → 外文</button>
+        <button type="button" id="dirin">外文 → 中文</button>
+      </div>
+      <div class="langs" id="langs"></div>
+      <div class="inrow">
+        <textarea id="src" rows="3" placeholder="輸入或說出想翻譯的話"></textarea>
+        <button type="button" class="mic" id="mic" hidden aria-label="語音輸入"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      </div>
+      <p class="note" id="michint">也可以按手機鍵盤上的麥克風說話。</p>
+      <button type="button" class="btn big" id="go">翻譯</button>
+      <div id="txtout"></div>
+    </div>
+
+    <div class="box">
+      <h3>常用句</h3>
+      <p class="note" style="margin:0 0 8px">點一下會放大給對方看，也可以念出來。不用網路也能看。</p>
+      <div id="phrases"></div>
+      <p class="note">瑞士緊急電話：112（共通）、144（救護車）、117（警察）、118（消防）。</p>
+    </div>
+    <p class="note" id="aihint"></p>
+  </div>
+</section>
+
+<!-- ================= 待辦與預訂 ================= -->
+<section class="page" id="todo">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>待辦與預訂</h2><p>出發前要訂、要買、要確認的事。每一項都有一步一步的教學，國外網站不好用的，附上可以直接複製寄出的英文。</p></div>
+    <p class="lgstat" id="todostat"></p>
+    <div id="todolist"></div>
+    <form class="box" id="todoform" autocomplete="off">
+      <h3>新增一項</h3>
+      <input id="todot" class="lgin" type="text" maxlength="80" placeholder="要做什麼、要去哪裡（例如：少女峰、Glacier Express 訂位）" aria-label="要做什麼">
+      <label class="lgl">期限 <input id="tododue" class="lgin" type="date"></label>
+      <input id="todourl" class="lgin" type="url" inputmode="url" placeholder="相關網址（可以不填）" aria-label="網址">
+      <button class="btn big" type="submit">新增</button>
+      <p class="note">新增後會請 Claude 上網查怎麼訂，產生訂票教學。打勾和新增的項目只存在這支手機。</p>
+    </form>
+  </div>
+</section>
+
+<!-- ================= 票券夾 ================= -->
+<section class="page" id="tickets">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>票券夾</h2><p>機票、Swiss Travel Pass、訂位、門票的 QR code 截圖放這裡，沒網路也打得開。</p></div>
+    <div class="box">
+      <h3>加入票券</h3>
+      <input id="tixname" class="lgin" type="text" maxlength="40" placeholder="名稱（例如：Swiss Travel Pass 爸爸）" aria-label="名稱">
+      <label class="lgl">哪一天用 <select id="tixday" class="lgin"></select></label>
+      <label class="btn big" for="tixfile">選截圖或 PDF</label>
+      <input id="tixfile" type="file" accept="image/*,application/pdf" multiple hidden>
+      <p class="note" id="tixmsg" aria-live="polite"></p>
+      <p class="note">只存在這支手機，不會上傳。iPhone 從桌面「瑞士」打開和用 Safari 打開是分開存的，請存在平常用的那一邊。</p>
+    </div>
+    <div id="tixlist"></div>
+  </div>
+</section>
+
+<!-- ================= 緊急求助 ================= -->
+<section class="page" id="sos">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>緊急求助</h2><p>按電話號碼就會直接撥出。</p></div>
+    <div id="sosbody"></div>
+  </div>
+</section>
+
+<!-- ================= 山上即時 ================= -->
+<section class="page" id="live">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>山上即時</h2><p>冬天常常山下陰天、山上卻是大晴天。出門前看山頂天氣、攝影機和纜車有沒有開，再決定要不要上山。</p></div>
+    <div class="langs" id="mttabs"></div>
+    <div id="mtbody"></div>
+  </div>
+</section>
+
+<!-- ================= 回顧影片 ================= -->
+<section class="page" id="recap">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>回顧影片</h2><p>選這趟旅行的照片，自動依拍攝日期排好、加上每天的行程標題和背景音樂，做成一段直式影片。</p></div>
+    <div class="box">
+      <h3>1. 選照片</h3>
+      <label class="btn big" for="rcpick">從相簿選照片（可以一次選很多張）</label>
+      <input id="rcpick" type="file" accept="image/*" multiple hidden>
+      <p class="note">建議 20–60 張。雲端相簿的照片要先存到手機相簿再選。</p>
+      <div id="rcinfo"></div>
+    </div>
+    <div class="box">
+      <h3>2. 設定</h3>
+      <div class="seg three" id="rcsecs" role="group" aria-label="每張秒數"><button type="button" data-s="2">每張 2 秒</button><button type="button" data-s="3">每張 3 秒</button><button type="button" data-s="4">每張 4 秒</button></div>
+      <label class="chk" style="padding:6px 0"><input type="checkbox" id="rcmusic" checked><span>加背景音樂（溫柔的音樂盒）</span></label>
+    </div>
+    <div class="box">
+      <h3>3. 製作</h3>
+      <button type="button" class="btn big" id="rcgo" disabled>開始製作影片</button>
+      <div id="rcmsg"></div>
+      <canvas id="rccv" width="720" height="1280" aria-hidden="true"></canvas>
+      <div id="rcout"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 行事曆總覽 ================= -->
+<section class="page" id="cal">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>行事曆總覽</h2><p>整趟旅行一眼看完。顏色是住在哪個城市，點日期看那天的安排。</p></div>
+    <div class="box calbox">
+      <div class="calh"><b>2027 年 2 月</b><span>🇨🇭 瑞士 14 天</span></div>
+      <div class="calgrid" id="calgrid"></div>
+      <div class="callegend" id="callegend"></div>
+    </div>
+    <div class="box" id="calday"></div>
+    <div class="box">
+      <h3>📲 加到手機行事曆</h3>
+      <p class="note" style="margin-top:0">把行程放進手機內建的行事曆（iPhone、Android 都可以），手機會準時跳出提醒，點提醒裡的連結就回到這裡回報狀況。</p>
+      <label class="chk"><input type="checkbox" id="icsm" checked><span>每天早上 07:30 問「今天照計畫走嗎？」</span></label>
+      <label class="chk"><input type="checkbox" id="icsi" checked><span>有寫時間的行程，前 30 分鐘提醒</span></label>
+      <label class="chk"><input type="checkbox" id="icsf"><span>寫「上午、下午」的行程也提醒（用估計的時間）</span></label>
+      <label class="chk"><input type="checkbox" id="icsd" checked><span>餐廳訂位，前 30 分鐘提醒</span></label>
+      <button type="button" class="btn big" id="icsbtn">加到手機行事曆</button>
+      <p class="note" id="icsmsg" aria-live="polite"></p>
+      <details class="guide"><summary>iPhone 怎麼加</summary><ol class="steps">
+        <li>用 Safari 打開網站，按上面的按鈕。</li>
+        <li>跳出「要下載嗎」就按「下載」。</li>
+        <li>點網址列旁邊的下載圖示，再點「瑞士旅行.ics」。</li>
+        <li>出現行程列表，按「全部加入」，選要放進哪個行事曆。</li>
+      </ol><p class="note">從桌面「瑞士」打開的如果按了沒反應，改用 Safari 打開網站再按一次。行程改過之後可以再加一次；重複的舊行程刪掉就好。</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 餐廳預約 ================= -->
+<section class="page" id="dine">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>餐廳預約</h2><p>想吃的餐廳幫你挑好了。按「幫我訂位」，會寫好德文或法文的訂位信、打電話用的念稿，寄出或打電話就完成。</p></div>
+    <div class="box" id="dinemine"></div>
+    <div id="dinerec"></div>
+    <form class="box" id="dineform" autocomplete="off">
+      <h3>自己加一家</h3>
+      <input id="dfn" class="lgin" type="text" maxlength="60" placeholder="餐廳名稱" aria-label="餐廳名稱">
+      <label class="lgl">日期 <select id="dfd" class="lgin"></select></label>
+      <div class="two"><label class="lgl">時間 <input id="dft" class="lgin" type="time" value="19:00"></label><label class="lgl">人數 <input id="dfp" class="lgin" type="number" min="1" max="12" value="3"></label></div>
+      <label class="lgl">狀態 <select id="dfs" class="lgin"><option value="want">想訂</option><option value="sent">已寄信，等回覆</option><option value="ok">已訂好</option></select></label>
+      <button class="btn big" type="submit">加到我的訂位</button>
+      <p class="note">加好後按「訂位信」，一樣可以產生德文／法文訂位信和電話念稿。</p>
+    </form>
+  </div>
+</section>
+
+<!-- ================= 吃喝玩買指南 ================= -->
+<section class="page" id="spots">
+  <div class="wrap">
+    <a class="back" href="#home">‹ 回首頁</a>
+    <div class="pagehead"><h2>吃喝玩買指南</h2><p>每個景點推薦做什麼、吃什麼、買什麼伴手禮，點一下看介紹和怎麼去。旅行時到了景點，首頁會自動出現。</p></div>
+    <div class="spchips" id="spchips"></div>
+    <div id="spbody"></div>
+  </div>
+</section>
+
+<div class="tview" id="tview" hidden>
+  <button type="button" class="x" id="tvx" aria-label="關閉">✕</button>
+  <img id="tvimg" alt="票券">
+  <p id="tvname"></p>
+  <p class="note">把螢幕亮度調高，掃描會比較順。</p>
+</div>
+
+<div class="show" id="show" hidden>
+  <button type="button" class="x" id="showx" aria-label="關閉">✕</button>
+  <div class="big" id="showtxt"></div>
+  <div class="sub" id="showsub"></div>
+  <button type="button" class="btn" id="showsay">念出來</button>
+</div>
+
+<!-- 加到桌面的步驟說明 -->
+<div class="sheet" id="a2hs" hidden>
+  <div class="sbox" role="dialog" aria-modal="true" aria-labelledby="a2title">
+    <button type="button" class="x" id="a2x" aria-label="關閉">✕</button>
+    <img src="icon-180.png" alt="" width="72" height="72">
+    <h3 id="a2title">把「瑞士」放到手機桌面</h3>
+    <ol class="steps" id="a2steps"></ol>
+    <p class="note" id="a2note"></p>
+    <button type="button" class="btn big" id="a2ok">知道了</button>
+  </div>
+</div>
+
+<footer>一路平安，玩得開心 ♡</footer>
+
+<nav class="tabs" aria-label="主選單">
+  <a href="#home" data-p="home"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>首頁</a>
+  <a href="#days" data-p="days"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>行程</a>
+  <a href="#food" data-p="food"><svg viewBox="0 0 24 24"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10"/><path d="M17 21V3c-2.5 1.5-3.5 4-3.5 7.5V13H17"/></svg>美食</a>
+  <a href="#money" data-p="money"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/><path d="M6 6l9-3 1 3"/></svg>記帳</a>
+  <a href="#stay" data-p="stay"><svg viewBox="0 0 24 24"><path d="M3 19V7M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11.5" r="2"/></svg>住宿</a>
+  <a href="#pack" data-p="pack"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M9 7V4h6v3M4 12h16"/></svg>行李</a>
+  <a href="#photos" data-p="photos"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>相簿</a>
+  <a href="#translate" data-p="translate"><svg viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9"/><path d="m13 21 4-9 4 9M14.5 18h5"/></svg>翻譯</a>
+  <a href="#game" data-p="game"><svg viewBox="0 0 24 24"><path d="M3 10c3-5 15-5 18 0-6-2-12-2-18 0Z"/><path d="M4 10l7 7M20 10l-7 7"/><rect x="10" y="16" width="4" height="5" rx="1"/></svg>遊戲</a>
+  <a href="https://claude.ai/new" target="_blank" rel="noopener" class="claude" aria-label="打開 Claude"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg>Claude</a>
+</nav>
+
+<script src="gate.js"></script>
+</body>
+</html>
