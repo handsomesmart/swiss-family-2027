@@ -701,13 +701,21 @@
   });
 
   // ---------- 給其他頁面用：NAV.go("地名或 緯度,經度") ----------
-  const go = async (q, name) => {
+  // gurl：導航資料還沒讀好時被接手的 Google 地圖連結；收錄不到時給一個按鈕改開 Google
+  const gBtn = (q, gurl) => gurl && navigator.onLine !== false
+    ? `<p class="note">離線地圖裡沒有「${esc(name4(q))}」。</p><a class="btn" href="${esc(gurl)}" target="_blank" rel="noopener">改用 Google 地圖開</a>` : "";
+  const name4 = q => /^-?\d{1,2}\.\d+\s*,/.test(q) ? "這個地點" : q;
+  const go = async (q, name, gurl) => {
     document.querySelectorAll(".sheet").forEach(s => { s.hidden = true; });
     if (location.hash !== "#nav") location.hash = "#nav";
-    try { await load(); } catch { return; }
+    try { await load(); } catch { $("navpick").hidden = false; $("navgo").hidden = true; $("navpick").innerHTML = gBtn(name || q, gurl); return; }
     const r = q ? resolve(q, name) : null;
-    if (r) setDest(r);
-    else { dest = null; drawPick(q || ""); if (q) toast("離線地圖裡沒有這個地點，可以從清單選"); }
+    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) setDest(r);
+    else {
+      dest = null; drawPick(gurl ? "" : q || "");
+      if (gurl) $("navpick").insertAdjacentHTML("afterbegin", `<div class="navgrp">${gBtn(name || q, gurl)}</div>`);
+      else if (q) toast("離線地圖裡沒有這個地點，可以從清單選");
+    }
   };
   // _t：給自動測試用（模擬定位、檢查路線）
   window.NAV = { go, _t: { load, resolve, walkRoute, transitOpts, progress, get plan() { return plan; }, setMe: (lat, lon, acc = 10) => onPos({ coords: { latitude: lat, longitude: lon, accuracy: acc } }) } };
@@ -723,11 +731,10 @@
     const b = e.target.closest?.("[data-nav]");
     if (b && !page.contains(b)) {
       const q = b.dataset.nav, name = b.dataset.navName, isA = b.tagName === "A";
-      // 有網路、導航資料還沒讀好：連結照常開 Google 地圖
-      if (!D && !offline && isA) return;
       e.preventDefault(); e.stopPropagation();
       if (D && !offline && !covered(q, name)) { open(isA ? b.href : gmapDir(q), "_blank", "noopener"); return; }
-      go(q, name); return;
+      // 導航資料還沒讀好：先開導航頁等資料，收錄不到再給「改用 Google 地圖」按鈕
+      go(q, name, !D && !offline ? (isA ? b.href : gmapDir(q)) : undefined); return;
     }
     const a = e.target.closest?.('a[href*="google.com/maps"]');
     if (!a || page.contains(a)) return;
@@ -740,15 +747,15 @@
     } catch {}
     if (!q) return;
     if (!offline) {
-      // 有網路：只接手「路線」連結，而且要收錄得到；資料還沒讀好就照常開 Google
-      if (!isDir || !covered(q)) return;
+      // 有網路：只接手「路線」連結，而且要收錄得到（資料還沒讀好就先接手，收錄不到再給 Google 按鈕）
+      if (!isDir || (D && !covered(q))) return;
     }
     e.preventDefault(); e.stopPropagation();
     if (offline) toast("沒有網路，改用離線導航");
-    go(q);
+    go(q, null, !D && !offline ? a.href : undefined);
   }, true);
-  // 網站打開後，閒下來時先把導航資料讀好，按導航按鈕時才能馬上判斷有沒有收錄
-  (window.requestIdleCallback || (f => setTimeout(f, 3000)))(() => load().catch(() => {}), { timeout: 8000 });
+  // 網站打開後馬上在背景把導航資料讀好，按導航按鈕時才能直接判斷有沒有收錄
+  setTimeout(() => load().catch(() => {}), 500);
 
   // ---------- 進出這一頁 ----------
   const status = async () => {

@@ -6,6 +6,9 @@
   // Android 的「安裝」事件可能在輸入密碼前就發生，先存起來給 app.js 用
   addEventListener("beforeinstallprompt", e => { e.preventDefault(); window.__bip = e; });
   const KEY = "swiss27-key", ITER = 300000;
+  // 版本號（打包時寫在 index.html 的 gate.js?v=…）：每個檔案都帶同一個版本，手機才不會新舊檔案混用
+  const VER = (/[?&]v=(\w+)/.exec(document.currentScript?.src || "") || [])[1];
+  const vq = f => VER ? f + "?v=" + VER : f;
   const SCRIPTS = ["app.js", "voice-data.js", "translate.js", "food.js", "game.js", "extras.js", "plan.js", "fun.js", "nav.js", "ledger.js"];
   // 離線快取：有網路時打開過一次，之後沒網路（飛機上、山上）也能開
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -27,7 +30,7 @@
     s.textContent = new TextDecoder().decode(plain);
     document.body.appendChild(s);
     for (const src of SCRIPTS) {
-      await new Promise((ok, no) => { const e = document.createElement("script"); e.src = src; e.onload = ok; e.onerror = no; document.body.appendChild(e); });
+      await new Promise((ok, no) => { const e = document.createElement("script"); e.src = vq(src); e.onload = ok; e.onerror = no; document.body.appendChild(e); });
     }
   };
 

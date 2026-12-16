@@ -395,7 +395,7 @@
       <p>${e.where ? `按下面的按鈕，會從你現在的位置帶路到「${esc(e.where)}」（沒網路也能用）。` : esc(sp.how)}</p>
       ${e.where ? `<p class="note">${esc(sp.how)}</p>` : ""}
       <div class="two"><a class="btn" href="${dirTo(q, "walking")}" target="_blank" rel="noopener">🚶 走路導航</a><a class="btn ghost" href="${dirTo(q, "transit")}" target="_blank" rel="noopener">🚆 搭車導航</a></div>
-      <div class="glinks"><a class="btn ghost" href="${mapQ(q)}" target="_blank" rel="noopener">在地圖上看 ↗</a>${dn ? `<button type="button" class="btn ghost" data-book="${dn.id}">🍽️ 幫我訂位</button>` : ""}</div>`);
+      <div class="glinks"><a class="btn ghost" href="${mapQ(q)}" data-nav="${esc(q)}" target="_blank" rel="noopener">🗺️ 在地圖上看</a>${dn ? `<button type="button" class="btn ghost" data-book="${dn.id}">🍽️ 幫我訂位</button>` : ""}</div>`);
   };
 
   // ============================================================
@@ -787,7 +787,7 @@
       afterChange(d, "今天剩下的行程都取消了");
       const st = stayOf(d);
       openSheet(`<h3>🏠 回住宿休息</h3><p class="big1">${esc(st.address)}</p>
-        <div class="two"><a class="btn" href="${dirTo(st.map || st.address)}" target="_blank" rel="noopener">🚆 Google 地圖帶路</a><a class="btn ghost" href="${dirTo(st.map || st.address, "walking")}" target="_blank" rel="noopener">🚶 走路</a></div>
+        <div class="two"><a class="btn" href="${dirTo(st.map || st.address)}" target="_blank" rel="noopener">🚆 帶我回住宿</a><a class="btn ghost" href="${dirTo(st.map || st.address, "walking")}" target="_blank" rel="noopener">🚶 走路</a></div>
         <p class="note">計程車的話，把這個地址給司機看。好好休息，明天再出發 🐮</p><button type="button" class="btn big" data-close>好</button>`);
       return;
     }
