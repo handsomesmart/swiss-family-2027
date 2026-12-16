@@ -209,6 +209,17 @@
       </ol>
       <p class="note">知道這個連結的人都能上傳和刪除照片，請只分享給家人。</p>
     </div>
+    <div class="box">
+      <h3>AI 修圖</h3>
+      <p class="note" style="margin:0 0 12px">選一張人像或風景照，自動調好亮度、色彩和清晰度，再存回手機。照片只在這支手機上處理。</p>
+      <div class="two">
+        <label class="btn big" for="fxpick">選照片</label>
+        <label class="btn big ghost" for="fxcam">拍照</label>
+      </div>
+      <input id="fxpick" type="file" accept="image/*" hidden>
+      <input id="fxcam" type="file" accept="image/*" capture="environment" hidden>
+      <div id="fxout"></div>
+    </div>
   </div>
 </section>
 
