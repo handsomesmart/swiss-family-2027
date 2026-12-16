@@ -13,7 +13,11 @@
   const dist = (a, b, c, d) => { const x = (d - b) * RAD * Math.cos((a + c) / 2 * RAD), y = (c - a) * RAD; return Math.sqrt(x * x + y * y) * 6371e3; };
   const llD = (p, q) => dist(p.lat, p.lon, q.lat, q.lon);
   const KX = 111320 * Math.cos(46.8 * RAD), KY = 110574;
-  const gx = lon => lon * KX, gy = lat => lat * KY;
+  // 經度 60 度以東（台灣，試用示範時）用台灣的緯度換算，地圖才不會變形
+  const KXE = 111320 * Math.cos(25 * RAD);
+  const gx = lon => lon * (lon > 60 ? KXE : KX), gy = lat => lat * KY;
+  const DEMO = { n: "台大正門（示範）", lat: 25.01693, lon: 121.53384, k: "pin" };
+  const inSwiss = p => p.lat > 45.5 && p.lat < 48 && p.lon > 5.8 && p.lon < 10.6;
   const WALK = 75; // 公尺／分鐘（約 4.5 km/h，帶著長輩小孩慢慢走）
   const WEEK = "日一二三四五六";
   const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -58,7 +62,16 @@
 
   const decode = arr => { const o = new Float64Array(arr.length); let a = 0, b = 0; for (let i = 0; i < arr.length; i += 2) { a += arr[i]; b += arr[i + 1]; o[i] = a / 1e5; o[i + 1] = b / 1e5; } return o; };
   const prep = d => {
-    for (const a of d.areas) {
+    d.areas.forEach(prepArea);
+    for (const p of d.places) { p.x = gx(p.lon); p.y = gy(p.lat); }
+    for (const [id, s] of Object.entries(d.stops)) { s.id = id; s.x = gx(s.lon); s.y = gy(s.lat); }
+    d.qmap = new Map();
+    for (const p of d.places) for (const q of p.q) { const k = norm(q); if (k && !d.qmap.has(k)) d.qmap.set(k, p); }
+    d.tk = Object.entries(d.transit).map(([k, list]) => { const [date, A, B] = k.split("|"); return { date, A, B, list }; });
+    return d;
+  };
+  const prepArea = a => {
+    {
       const [s, w, n, e] = a.box;
       a.ox = gx((w + e) / 2); a.oy = gy((s + n) / 2);
       a.gb = [gx(w), gy(s), gx(e), gy(n)];
@@ -79,12 +92,197 @@
       a.labels.sort((p, q) => q.L - p.L);
       delete a.nodes; delete a.ways; delete a.rail; delete a.air; delete a.river; delete a.water;
     }
-    for (const p of d.places) { p.x = gx(p.lon); p.y = gy(p.lat); }
-    for (const [id, s] of Object.entries(d.stops)) { s.id = id; s.x = gx(s.lon); s.y = gy(s.lat); }
-    d.qmap = new Map();
-    for (const p of d.places) for (const q of p.q) { const k = norm(q); if (k && !d.qmap.has(k)) d.qmap.set(k, p); }
-    d.tk = Object.entries(d.transit).map(([k, list]) => { const [date, A, B] = k.split("|"); return { date, A, B, list }; });
-    return d;
+    return a;
+  };
+
+  // ---------- 有網路、但不在存好的地圖範圍：當場下載附近的街道 ----------
+  //  來源：OpenFreeMap 的向量圖磚（OpenStreetMap 資料，CDN，不用金鑰）。
+  //  圖磚裡的道路是簡化過的，路口不一定有共同的點，所以自己補：
+  //  同一層的道路交叉就加路口；路的端點離別條路 2 公尺內就接上（也接起被圖磚邊界切開的路）。
+  const live = { busy: null, fail: 0, n: 0, tpl: null };
+  const inA = (a, p) => p.lat >= a.box[0] && p.lat <= a.box[2] && p.lon >= a.box[1] && p.lon <= a.box[3];
+  const TZ = 14, TE = 4096, TN = TE * 2 ** TZ;
+  const txOf = lon => (lon + 180) / 360 * 2 ** TZ;
+  const tyOf = lat => { const r = lat * RAD; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** TZ; };
+  const lonOf = X => X / TN * 360 - 180;
+  const latOf = Y => Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / TN))) / RAD;
+  // 要抓哪些圖磚：兩點都包進去（相距 4 公里內、最多 6 張）；不然只抓自己附近
+  const liveTiles = (o, d) => {
+    const kx = 111320 * Math.cos(o.lat * RAD);
+    const rng = (s, w, n, e) => { const r = { x0: Math.floor(txOf(w)), x1: Math.floor(txOf(e)), y0: Math.floor(tyOf(n)), y1: Math.floor(tyOf(s)) }; r.n = (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1); return r; };
+    // 四周多抓一點，地圖邊緣才不會空白；圖磚太多就少抓一點
+    if (d && llD(o, d) <= 4000) for (const pad of [800, 200]) {
+      const r = rng(Math.min(o.lat, d.lat) - pad / KY, Math.min(o.lon, d.lon) - pad / kx, Math.max(o.lat, d.lat) + pad / KY, Math.max(o.lon, d.lon) + pad / kx);
+      if (r.n <= 6) return r;
+    }
+    return rng(o.lat - 500 / KY, o.lon - 500 / kx, o.lat + 500 / KY, o.lon + 500 / kx);
+  };
+  // 最小的向量圖磚（Mapbox Vector Tile）解析：只取需要的圖層
+  const td = new TextDecoder();
+  const mvt = (b, want) => {
+    let p = 0;
+    const vi = () => { let v = 0, s = 0, c; do { c = b[p++]; v += (c & 127) * 2 ** s; s += 7; } while (c & 128); return v; };
+    const each = (start, end, cb) => { p = start; while (p < end) { const k = vi(), f = k >> 3, t = k & 7; if (t === 0) cb(f, vi()); else if (t === 2) { const l = vi(), s = p; cb(f, s, s + l); p = s + l; } else if (t === 5) p += 4; else if (t === 1) p += 8; else throw new Error("pbf"); } };
+    const str = (s, e) => td.decode(b.subarray(s, e));
+    const zz = n => (n >>> 1) ^ -(n & 1);
+    const out = {};
+    each(0, b.length, (f, s, e) => {
+      if (f !== 3) return;
+      let name = "", feats = [];
+      const keys = [], vals = [];
+      each(s, e, (f2, s2, e2) => {
+        if (f2 === 1) name = str(s2, e2);
+        else if (f2 === 3) keys.push(str(s2, e2));
+        else if (f2 === 4) { let v = null; each(s2, e2, (f3, s3, e3) => { v = e3 === undefined ? s3 : f3 === 1 ? str(s3, e3) : null; }); vals.push(v); }
+        else if (f2 === 2) feats.push([s2, e2]);
+      });
+      if (!want.includes(name)) return;
+      const list = out[name] = [];
+      for (const [s2, e2] of feats) {
+        let tags = [], geom = [], type = 0;
+        each(s2, e2, (f3, s3, e3) => {
+          if (f3 === 3) type = s3;
+          else if (f3 === 2 || f3 === 4) { const a = []; p = s3; while (p < e3) a.push(vi()); if (f3 === 2) tags = a; else geom = a; }
+        });
+        const o = {}; for (let i = 0; i < tags.length; i += 2) o[keys[tags[i]]] = vals[tags[i + 1]];
+        const g = []; let x = 0, y = 0, cur = null;
+        for (let i = 0; i < geom.length;) {
+          const c = geom[i++], id = c & 7, n = c >> 3;
+          if (id === 7) continue;
+          for (let k = 0; k < n; k++) { x += zz(geom[i++]); y += zz(geom[i++]); if (id === 1) { cur = [x, y]; g.push(cur); } else cur.push(x, y); }
+        }
+        list.push({ o, type, g });
+      }
+    });
+    return out;
+  };
+  const LIVE_C = { trunk: 0, primary: 0, secondary: 0, tertiary: 1, minor: 2, service: 2, track: 4 };
+  const liveClass = o => {
+    if (o.access === "no" || o.access === "private" || o.foot === "no" || o.foot === "private") return null;
+    if (o.class === "path") return o.subclass === "steps" ? 5 : o.subclass === "pedestrian" ? 3 : 4;
+    return LIVE_C[o.class] ?? null;
+  };
+  const E5 = v => Math.round(v * 1e5);
+  const encLL = pts => { const o = []; let a = 0, b = 0; for (let i = 0; i < pts.length; i += 2) { const A = E5(latOf(pts[i + 1])), B = E5(lonOf(pts[i])); o.push(A - a, B - b); a = A; b = B; } return o; };
+  // 圖磚 → 和離線地圖一樣格式的區域（座標用 z14 全球像素，單位約 0.4–0.6 公尺）
+  const buildLive = (tiles, r) => {
+    const lines = [], rail = [], river = [], water = [], nameAt = new Map();
+    for (const { tx, ty, L } of tiles) {
+      const G = (part, fn) => { const q = new Array(part.length); for (let i = 0; i < part.length; i += 2) { q[i] = tx * TE + part[i]; q[i + 1] = ty * TE + part[i + 1]; } fn(q); };
+      for (const f of L.transportation || []) {
+        const o = f.o, c = liveClass(o);
+        if (c != null) { for (const part of f.g) if (part.length >= 4) G(part, q => lines.push({ c, br: o.brunnel === "bridge" || o.brunnel === "tunnel", lay: o.layer || 0, q })); }
+        else if ((o.class === "rail" || o.class === "transit") && o.brunnel !== "tunnel") for (const part of f.g) G(part, q => rail.push(q));
+      }
+      for (const f of L.transportation_name || []) if (f.o.name) for (const part of f.g) G(part, q => { for (let i = 0; i < q.length; i += 2) nameAt.set(q[i] + "," + q[i + 1], f.o.name); });
+      for (const f of L.waterway || []) if (f.o.brunnel !== "tunnel") for (const part of f.g) G(part, q => river.push(q));
+      for (const f of L.water || []) if (f.type === 3) for (const part of f.g) G(part, q => water.push(q.concat(q[0], q[1])));
+    }
+    // 線段放進格子，找交叉和靠近的端點
+    const CELL = 64, grid = new Map(), segs = [];
+    const ck = (cx, cy) => cx * 1e6 + cy;
+    lines.forEach((l, li) => {
+      l.s0 = segs.length; // 這條線第 i 個座標開始的線段 = segs 的第 l.s0 + i 格
+      for (let i = 0; i + 3 < l.q.length; i += 2) {
+        const si = segs.length; segs.push(li, i);
+        const ax = l.q[i], ay = l.q[i + 1], bx = l.q[i + 2], by = l.q[i + 3];
+        for (let cx = Math.floor(Math.min(ax, bx) / CELL); cx <= Math.floor(Math.max(ax, bx) / CELL); cx++)
+          for (let cy = Math.floor(Math.min(ay, by) / CELL); cy <= Math.floor(Math.max(ay, by) / CELL); cy++) { const k = ck(cx, cy); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(si); }
+      }
+    });
+    const ins = new Map(); // 線段 → 要插入的點 [t, x, y]
+    const addIns = (si, t, x, y) => { let a = ins.get(si); if (!a) ins.set(si, a = []); a.push([t, x, y]); };
+    const segAt = si => { const l = lines[segs[si]], i = segs[si + 1]; return [l, l.q[i], l.q[i + 1], l.q[i + 2], l.q[i + 3]]; };
+    for (const [k, a] of grid) {
+      for (let m = 0; m < a.length; m++) for (let n = m + 1; n < a.length; n++) {
+        const s1 = a[m], s2 = a[n];
+        if (segs[s1] === segs[s2]) continue;
+        const [l1, ax, ay, bx, by] = segAt(s1), [l2, cx, cy, dx, dy] = segAt(s2);
+        if (l1.br || l2.br || l1.lay !== l2.lay) continue;
+        const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy, den = rx * sy - ry * sx;
+        if (!den) continue;
+        const t = ((cx - ax) * sy - (cy - ay) * sx) / den, u = ((cx - ax) * ry - (cy - ay) * rx) / den;
+        if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+        const X = ax + t * rx, Y = ay + t * ry;
+        if (ck(Math.floor(X / CELL), Math.floor(Y / CELL)) !== k) continue; // 每個交叉只算一次
+        addIns(s1, t, X, Y); addIns(s2, u, X, Y);
+      }
+    }
+    const key = (x, y) => Math.round(x) + "," + Math.round(y);
+    const cnt = new Map();
+    for (const l of lines) for (let i = 0; i < l.q.length; i += 2) { const k = key(l.q[i], l.q[i + 1]); cnt.set(k, (cnt.get(k) || 0) + 1); }
+    const TOL = 4;
+    lines.forEach((l, li) => {
+      if (l.br) return;
+      for (const i of [0, l.q.length - 2]) {
+        const ex = l.q[i], ey = l.q[i + 1];
+        if (cnt.get(key(ex, ey)) > 1) continue;
+        let best = null, bd = TOL * TOL;
+        for (let cx = Math.floor((ex - TOL) / CELL); cx <= Math.floor((ex + TOL) / CELL); cx++)
+          for (let cy = Math.floor((ey - TOL) / CELL); cy <= Math.floor((ey + TOL) / CELL); cy++)
+            for (const s of grid.get(ck(cx, cy)) || []) {
+              const si = s; if (segs[si] === li) continue;
+              const [l2, ax, ay, bx, by] = segAt(si); if (l2.br || l2.lay !== l.lay) continue;
+              const rx = bx - ax, ry = by - ay, L = rx * rx + ry * ry;
+              let t = L ? ((ex - ax) * rx + (ey - ay) * ry) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+              const d = (ax + t * rx - ex) ** 2 + (ay + t * ry - ey) ** 2;
+              if (d < bd) { bd = d; best = [si, t]; }
+            }
+        if (best) addIns(best[0], best[1], ex, ey);
+      }
+    });
+    // 重新組成道路：插入路口，共用的點變成同一個節點
+    const idx = new Map(), P = [], names = [""], nIdx = new Map([["", 0]]), ways = [];
+    const ni = (x, y) => { const k = key(x, y); let v = idx.get(k); if (v == null) { v = P.length / 2; idx.set(k, v); P.push(Math.round(x), Math.round(y)); } return v; };
+    for (const l of lines) {
+      const ix = [];
+      const push = (x, y) => { const v = ni(x, y); if (ix[ix.length - 1] !== v) ix.push(v); };
+      for (let i = 0; i + 3 < l.q.length; i += 2) {
+        push(l.q[i], l.q[i + 1]);
+        const a = ins.get(l.s0 + i);
+        if (a) { a.sort((p, q) => p[0] - q[0]); for (const [, x, y] of a) push(x, y); }
+      }
+      push(l.q[l.q.length - 2], l.q[l.q.length - 1]);
+      if (ix.length < 2) continue;
+      // 街名：transportation_name 圖層和道路共用的點，取最多的名字
+      let nm = "";
+      if (l.c <= 3) {
+        const tally = new Map(); let bc = 0;
+        for (let i = 0; i < l.q.length; i += 2) { const n = nameAt.get(l.q[i] + "," + l.q[i + 1]); if (n) tally.set(n, (tally.get(n) || 0) + 1); }
+        for (const [n, c] of tally) if (c > bc) { bc = c; nm = n; }
+      }
+      if (!nIdx.has(nm)) { nIdx.set(nm, names.length); names.push(nm); }
+      const w = [l.c, nIdx.get(nm)]; let prev = 0; for (const v of ix) { w.push(v - prev); prev = v; }
+      ways.push(w);
+    }
+    if (!ways.length) throw new Error("empty");
+    const box = [latOf((r.y1 + 1) * TE), lonOf(r.x0 * TE), latOf(r.y0 * TE), lonOf((r.x1 + 1) * TE)];
+    return prepArea({ box, nodes: encLL(P), names, ways, rail: rail.map(encLL), air: [], river: river.map(encLL), water: water.map(encLL), live: true });
+  };
+  const fetchLive = async r => {
+    if (!live.tpl) live.tpl = (await (await fetch("https://tiles.openfreemap.org/planet")).json()).tiles[0];
+    const jobs = [];
+    for (let tx = r.x0; tx <= r.x1; tx++) for (let ty = r.y0; ty <= r.y1; ty++) {
+      const u = live.tpl.replace("{z}", TZ).replace("{x}", tx).replace("{y}", ty);
+      jobs.push(fetch(u).then(res => { if (!res.ok) throw new Error("tile " + res.status); return res.arrayBuffer(); })
+        .then(buf => ({ tx, ty, L: mvt(new Uint8Array(buf), ["transportation", "transportation_name", "water", "waterway"]) })));
+    }
+    return buildLive(await Promise.all(jobs), r);
+  };
+  // 回傳 true = 正在下載
+  const ensureLive = (o, d) => {
+    if (live.busy) return true;
+    if (navigator.onLine === false || Date.now() - live.fail < 60000 || live.n >= 12) return false;
+    live.n++;
+    live.busy = fetchLive(liveTiles(o, d))
+      .then(a => {
+        const old = D.areas.filter(x => x.live);
+        if (old.length >= 4) D.areas.splice(D.areas.indexOf(old[0]), 1);
+        D.areas.push(a); wcache.clear();
+      })
+      .catch(e => { live.fail = Date.now(); live.err = String(e?.message || e); toast("下載附近的街道失敗，等一下會再試"); })
+      .finally(() => { live.busy = null; replan(); });
+    return true;
   };
 
   // ============================================================
@@ -171,8 +369,8 @@
     const ck = `${o.lat.toFixed(5)},${o.lon.toFixed(5)}|${d.lat.toFixed(5)},${d.lon.toFixed(5)}`;
     if (wcache.has(ck)) return wcache.get(ck);
     let res = null;
-    const a = areaAt(o.lat, o.lon);
-    if (a && a === areaAt(d.lat, d.lon)) {
+    const a = D.areas.find(x => inA(x, o) && inA(x, d));
+    if (a) {
       const s = snap(a, gx(o.lon) - a.ox, gy(o.lat) - a.oy), e = snap(a, gx(d.lon) - a.ox, gy(d.lat) - a.oy);
       if (s && e && s.d < 400 && e.d < 400) {
         const r = astar(a, s, e);
@@ -306,11 +504,16 @@
     const seq = todayPlaces(date).filter(p => p !== stay);
     const sts = D.places.filter(p => p.k === "station" && p.days.includes(date));
     const recs = D.places.filter(p => ["do", "eat", "buy", "dine"].includes(p.k) && p.days.includes(date) && !seq.includes(p));
+    // 人不在瑞士（例如出發前在台灣）：給一個示範目的地，可以先練習怎麼用
+    const o = here(), demo = o && !inSwiss(o) ? `<div class="navgrp"><h4>🧪 先試試看（要有網路）</h4><div class="navlist">
+      <button type="button" class="navit" data-ndemo><i>🎓</i><span><b>${esc(DEMO.n)}</b><small>從你現在的位置走過去・離你 ${fmtD(llD(o, DEMO))}</small></span></button></div>
+      <p class="note">你現在不在瑞士。按上面會用網路下載附近的街道，示範導航怎麼用。</p></div>` : "";
     const grp = (h, list) => list.length ? `<div class="navgrp"><h4>${h}</h4><div class="navlist">${list.map(item).join("")}</div></div>` : "";
     $("navpick").innerHTML = `
       <div class="navsearch"><input type="search" id="navq" placeholder="搜尋地點，例如 Zermatt、車站、餐廳名字" value="${esc(q)}" aria-label="搜尋地點"></div>
       <div id="navres"></div>
       <div id="navgrps">
+        ${demo}
         ${notYet ? `<p class="note">旅行還沒開始，先顯示 ${md(date)} 的地點。旅行時會自動顯示當天的。</p>` : ""}
         ${stay ? grp("🏠 回住宿", [stay]) : ""}
         ${grp(`📅 ${md(date)} 的行程`, seq)}
@@ -376,7 +579,10 @@
       else if (riding) plan = { mode: "ride", x: riding };
       else {
         const w = walkRoute(o, dest), wmin = w ? w.len / WALK : sd * 1.3 / WALK;
-        if (w && wmin <= 25) plan = { mode: "walk", w, wmin };
+        // 存好的地圖沒有這一帶：有網路就當場下載附近的街道
+        const both = D.areas.some(a => inA(a, o) && inA(a, dest));
+        if (!w && ((!both && sd <= 4000) || !areaAt(o.lat, o.lon)) && ensureLive(o, dest)) plan = { mode: "fetch", sd };
+        else if (w && wmin <= 25) plan = { mode: "walk", w, wmin };
         else {
           const t = transitOpts(o, dest);
           if (t.opts.length) {
@@ -430,6 +636,10 @@
       sum = `<div class="nst wide"><b>等待定位</b><small>或在下面選你現在在哪</small></div>`;
       more = `<p class="note">要允許網站使用定位。在室內或車站裡可能要等一下。</p>
         <h4>選你現在在哪：</h4><div class="navlist">${list.map(p => `<button type="button" class="navit" data-nfrom="${p.id}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b></span></button>`).join("")}</div>`;
+    } else if (mode === "fetch") {
+      ban = banner(emo("⬇️"), "下載附近的街道中…", "這裡不在存好的離線地圖裡，用網路抓一下");
+      sum = stat(...dParts(plan.sd)) + `<div class="nst wide"><b>請稍等</b><small>大約幾秒鐘</small></div>`;
+      more = `<p class="note">存好的離線地圖只有瑞士行程會去的地方。其他地方有網路時，會當場下載附近的街道來帶路。</p>`;
     } else if (mode === "done") {
       ban = banner(TURN["到達"], "已到達", esc(dest.n));
       sum = stat(hm(now), "抵達") + stat("🎉", "玩得開心");
@@ -440,7 +650,8 @@
         : t ? banner(TURN[t.dir] || TURN["直走"], fmtD(t.d), `${t.dir}${t.nm ? `，進入 ${esc(t.nm)}` : ""}`)
         : banner(TURN["直走"], fmtD(pr.rem), `沿著藍線走到 ${esc(dest.n)}`);
       sum = stat(hm(now + min), "抵達") + stat(String(Math.max(1, Math.round(min))), "分鐘") + stat(...dParts(pr.rem));
-      more = `${plan.far ? `<p class="note">走路比較遠，而且沒有存到這段的班次。有網路時可以用 SBB App 查公車。</p>` : ""}
+      more = `${plan.far ? `<p class="note">走路比較遠，而且沒有存到這段的班次。${inSwiss(o) ? "有網路時可以用 SBB App 查公車。" : "可以考慮搭公車或計程車。"}</p>` : ""}
+        ${areaAt(o.lat, o.lon)?.live ? `<p class="note">這一帶的街道是剛剛用網路下載的，沒有存在手機裡。</p>` : ""}
         ${dest.ap ? `<p class="note">⚠️ 這個地點的位置是大概的（城鎮中心），快到時看一下路標。</p>` : ""}
         <p class="note">🚶 走路速度用每分鐘約 75 公尺估算，帶著長輩小孩慢慢走也來得及。</p>`;
     } else if (mode === "transit") {
@@ -468,7 +679,7 @@
       ban = banner(`<svg class="nbarrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 40 42 24 33 8 42Z"/></svg>`, `直線 ${fmtD(plan.sd)}`, heading != null ? "手機朝前，跟著箭頭走" : "北方朝上・按 🧭 打開指南針");
       sum = stat(...dParts(plan.sd)) + `<div class="nst wide"><b>看方向走</b><small>這裡沒有路線</small></div>`;
       more = `<p class="note">${plan.t?.late ? "今天存好的班次都已經開走了。" : "沒有存到從這附近到目的地的班次。"}
-        ${areaAt(o.lat, o.lon) ? "" : "你現在的位置也沒有存街道地圖（例如在火車上）。"}有網路時可以用 SBB App 查，或叫計程車。</p>
+        ${inSwiss(o) ? `${areaAt(o.lat, o.lon) ? "" : "你現在的位置也沒有存街道地圖（例如在火車上）。"}有網路時可以用 SBB App 查，或叫計程車。` : "目的地離你太遠，走路不適合，箭頭指的是直線方向。"}</p>
         <a class="btn ghost" href="#days">看今天的行程和車票卡</a>`;
     }
     $("navban").innerHTML = ban;
@@ -684,6 +895,7 @@
     const t = e.target.closest("button, [data-nsheet]"); if (!t) return;
     const ds = t.dataset;
     if (ds.np) { const p = D.places.find(x => x.id === ds.np); if (p) setDest({ place: p }); }
+    else if (ds.ndemo != null) setDest(DEMO);
     else if (ds.nend != null) endNav();
     else if (ds.nsheet != null) { sheetOpen = !sheetOpen; $("navsheet").classList.toggle("open", sheetOpen); }
     else if (ds.nfrom) { const p = D.places.find(x => x.id === ds.nfrom); manual = p ? { lat: p.lat, lon: p.lon, n: p.n } : null; replan(); fitStart(); }
@@ -718,7 +930,7 @@
     }
   };
   // _t：給自動測試用（模擬定位、檢查路線）
-  window.NAV = { go, _t: { load, resolve, walkRoute, transitOpts, progress, get plan() { return plan; }, setMe: (lat, lon, acc = 10) => onPos({ coords: { latitude: lat, longitude: lon, accuracy: acc } }) } };
+  window.NAV = { go, _t: { load, resolve, walkRoute, transitOpts, progress, live, get plan() { return plan; }, setMe: (lat, lon, acc = 10) => onPos({ coords: { latitude: lat, longitude: lon, accuracy: acc } }) } };
   // 這個地點有沒有收在導航資料裡（有名字對得上的地點，或座標落在有街道地圖的區域）
   const covered = (q, name) => { if (!D || !q) return false; const r = resolve(q, name); return !!r && (!!r.place || !!areaAt(r.lat, r.lon)); };
   const gmapDir = q => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
