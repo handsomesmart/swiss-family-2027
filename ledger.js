@@ -26,7 +26,7 @@
     if (rate.at === today) return;
     try {
       const d = await (await fetch("https://open.er-api.com/v6/latest/CHF")).json();
-      if (d.result === "success" && d.rates?.TWD) { rate = { TWD: d.rates.TWD, EUR: d.rates.EUR, at: today }; store.set(K.rate, rate); draw(); }
+      if (d.result === "success" && d.rates?.TWD) { rate = { TWD: d.rates.TWD, EUR: d.rates.EUR, at: today }; store.set(K.rate, rate); draw(); window.dispatchEvent(new Event("swiss27-rate")); }
     } catch {}
   };
   const toCHF = x => x.cur === "TWD" ? x.amount / rate.TWD : x.cur === "EUR" ? x.amount / rate.EUR : x.amount;
@@ -170,4 +170,5 @@
   window.addEventListener("hashchange", onPage);
   draw();
   onPage();
+  if (!S.IN_CLAUDE) loadRate(); // 首頁的台幣換算也用這份匯率（一天最多連網一次）
 }

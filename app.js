@@ -23,6 +23,13 @@
     get(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
   };
+  // 瑞士時間（Europe/Zurich）：只用在「人在瑞士」或「瑞士的地點」，例如旅行中的首頁提醒、瑞士班次
+  const ZF = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" });
+  const swissNow = (d = new Date()) => {
+    const o = {}; for (const p of ZF.formatToParts(d)) o[p.type] = p.value;
+    return { key: `${o.year}-${o.month}-${o.day}`, min: +o.hour * 60 + +o.minute, dow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(o.weekday) };
+  };
+  const addDay = (k, n) => { const d = parse(k); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   // 金額：「1,200」是一千二（逗號後面剛好 3 位數＝千分位），「12,50」是 12.5（歐洲寫法的小數點）
   const parseAmt = v => {
     const s = String(v ?? "").replace(/[\s'’]/g, "");
@@ -52,6 +59,7 @@
   const coldest = T.days.reduce((a, b) => (b.wx.low < a.wx.low ? b : a));
 
   $("homebody").innerHTML = `
+    <div id="alerts"></div>
     ${todayDay ? `<div class="box today"><div class="k">今天 ${md(todayDay.date)}（${wd(todayDay.date)}）</div>
       <h3 style="font-size:24px;margin:4px 0 12px">${esc(todayDay.title)}</h3>
       <a class="btn" href="#days" data-jump="${todayDay.date}">看今天的行程</a></div>` : ""}
@@ -62,6 +70,15 @@
     <div class="box bigbox">
       <span class="bigtxt"><b>🔠 字體放大</b><small>打開後全部的字放大一點，只存在這支手機</small></span>
       <button type="button" class="swt" id="bigsw" role="switch" aria-checked="false" aria-label="字體放大"><i></i></button>
+    </div>
+    <div class="box conv">
+      <h3>💱 快速換算台幣</h3>
+      <div class="convrow">
+        <input id="convamt" class="lgin" type="text" inputmode="decimal" autocomplete="off" placeholder="輸入金額" aria-label="要換算的金額">
+        <div class="seg" id="convcur" role="group" aria-label="幣別"><button type="button" data-cc="CHF">CHF</button><button type="button" data-cc="EUR">歐元</button></div>
+      </div>
+      <div class="convout" id="convout" aria-live="polite"></div>
+      <p class="note" id="convrate"></p>
     </div>
     <div class="box">
       <h3>路線</h3>
@@ -524,8 +541,67 @@
   setBig(!!store.get("swiss27-big", false));
   $("bigsw")?.addEventListener("click", () => { const on = !store.get("swiss27-big", false); store.set("swiss27-big", on); setBig(on); });
 
+  // ---------- 首頁最上面的提示（用瑞士時間判斷）：退房日、週日前一天傍晚 ----------
+  const OUT = [["charger", "充電器和轉接頭"], ["fridge", "冰箱裡的食物"], ["bath", "浴室用品"], ["closet", "衣櫃和抽屜"], ["docs", "護照和票券"], ["key", "鑰匙怎麼還"]];
+  // 查證過、週日也開的超市（日期＝週六，提醒隔天週日）
+  const SUNDAY_SHOP = { "2027-02-13": "蘇黎世機場 Airport Shopping 的 Migros 和 Coop 週日也開，每天 6:15–23:00" };
+  const stayName = s => s.name ? esc(s.name) : `${esc(s.city)}住宿（名稱${todo}）`;
+  const drawAlerts = () => {
+    const box = $("alerts"); if (!box) return;
+    const z = swissNow(), out = [];
+    const st = T.stays.find(s => s.to === z.key);
+    if (st) {
+      const nx = T.stays.find(s => s.from === z.key), done = new Set(store.get("swiss27-out-" + z.key, []));
+      const back = T.flights?.find(f => /回程/.test(f.label));
+      out.push(`<div class="box outcard" data-outday="${z.key}">
+        <div class="k">🧳 今天要退房</div>
+        <h3>${esc(st.city)}・${stayName(st)}</h3>
+        <p class="outprog">${done.size >= OUT.length ? "都檢查好了 ✓" : `退房前檢查：已完成 ${done.size}/${OUT.length}`}</p>
+        <div class="outlist">${OUT.map(([id, t]) => `<label class="outit"><input type="checkbox" data-out="${id}"${done.has(id) ? " checked" : ""}><span>${esc(t)}</span></label>`).join("")}</div>
+        ${nx ? `<dl class="outnext">
+          <dt>下一間</dt><dd>${esc(nx.city)}・${nx.name ? esc(nx.name) : todo}</dd>
+          <dt>地址</dt><dd>${nx.address ? `<a href="${mapQ(nx.map || nx.address)}" data-nav="${esc(nx.map || nx.address)}" target="_blank" rel="noopener">${esc(nx.address)}</a>` : todo}</dd>
+          <dt>入住</dt><dd>${md(nx.from)}（${wd(nx.from)}）・${nx.checkin ? esc(nx.checkin) : `時間${todo}`}</dd>
+        </dl>` : `<p class="outhome">✈️ 今天搭飛機回台灣${back ? `<small>${esc(back.text.split("\n")[0])}</small>` : ""}</p>`}
+      </div>`);
+    }
+    const tm = addDay(z.key, 1);
+    if (z.dow === 6 && z.min >= 17 * 60 && tm >= T.start && tm <= T.end) {
+      out.push(`<div class="box suncard"><div class="k">🛒 明天是週日</div>
+        <p>明天是週日，瑞士大部分超市和商店不開，今天先買好明天的早餐和零食</p>
+        ${SUNDAY_SHOP[z.key] ? `<p class="sunshop">${esc(SUNDAY_SHOP[z.key])}</p>` : ""}</div>`);
+    }
+    const html = out.join("");
+    if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
+  };
+  $("alerts")?.addEventListener("change", e => {
+    const c = e.target.closest("[data-out]"), card = e.target.closest("[data-outday]"); if (!c || !card) return;
+    const k = "swiss27-out-" + card.dataset.outday, done = new Set(store.get(k, []));
+    c.checked ? done.add(c.dataset.out) : done.delete(c.dataset.out);
+    store.set(k, [...done]); drawAlerts();
+  });
+  drawAlerts();
+  setInterval(drawAlerts, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") drawAlerts(); });
+
+  // ---------- 快速換算台幣（匯率和記帳頁同一份） ----------
+  let convCur = store.get("swiss27-conv", "CHF") === "EUR" ? "EUR" : "CHF";
+  const drawConv = () => {
+    if (!$("convout")) return;
+    const r = store.get("swiss27-rate", { TWD: 38, EUR: 1.07, at: "" });
+    const per = convCur === "EUR" ? r.TWD / r.EUR : r.TWD;
+    const v = parseAmt($("convamt").value);
+    $("convcur").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.cc === convCur));
+    $("convout").innerHTML = v > 0 ? `${esc(convCur === "EUR" ? "€" : "CHF ")}${esc(v.toLocaleString("en-US", { maximumFractionDigits: 2 }))} <em>≈</em> <b>NT$ ${Math.round(v * per).toLocaleString("en-US")}</b>` : `<span class="convph">輸入金額，馬上換成台幣</span>`;
+    $("convrate").textContent = `1 ${convCur === "EUR" ? "歐元" : "CHF"} ≈ ${per.toFixed(2)} 台幣・${r.at ? `匯率日期 ${r.at}` : "約略值，有網路時會自動更新"}`;
+  };
+  $("convamt")?.addEventListener("input", drawConv);
+  $("convcur")?.addEventListener("click", e => { const b = e.target.closest("[data-cc]"); if (!b) return; convCur = b.dataset.cc; store.set("swiss27-conv", convCur); drawConv(); });
+  window.addEventListener("swiss27-rate", drawConv);
+  drawConv();
+
   // 給 food.js 共用
-  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls };
+  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls, swissNow };
 
   // ---------- 分頁切換 ----------
   const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots", "nav"];

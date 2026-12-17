@@ -831,3 +831,31 @@ body.navon nav.tabs,body.navon footer,body.navon .offbar{display:none}
 /* 字都用 px 寫，所以用 zoom 整頁放大約 15%；地圖的 canvas 不放大（手指拖曳、縮放的座標才對得上） */
 html.big section.page:not(#nav),html.big nav.tabs,html.big #nav .wrap>:not(#navbody),html.big #navst,html.big #navpick,html.big #navfoot,html.big .navban,html.big .navsheet,html.big .navctl{zoom:1.15}
 html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom,0px) + 16px)}
+
+/* ---------- 首頁：退房清單、週日提醒、台幣換算 ---------- */
+.outcard,.suncard{border:2px solid var(--gold);background:light-dark(#fffaf0,#2a2618)}
+.outcard .k,.suncard .k{font-weight:900;font-size:19px;color:var(--ink)}
+.outcard h3{margin:4px 0 2px;font-size:18px;line-height:1.4}
+.outprog{margin:0 0 10px;color:var(--soft);font-size:15px;font-weight:700}
+.outlist{display:grid;grid-template-columns:1fr;gap:8px}
+.outit{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);cursor:pointer;font-size:17px;line-height:1.35}
+.outit input{flex:none;width:26px;height:26px;margin:0;accent-color:#2e8b57}
+.outit:has(input:checked){background:light-dark(#e9f6ee,#1f3428);border-color:#2e8b57}
+.outit:has(input:checked) span{text-decoration:line-through;text-decoration-color:var(--soft);color:var(--soft)}
+.outnext{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.outnext dt{color:var(--soft);font-size:14px;font-weight:700;padding-top:2px;white-space:nowrap}
+.outnext dd{margin:0;overflow-wrap:anywhere}
+.outnext a{color:var(--ink);text-underline-offset:3px}
+.outhome{margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-weight:700}
+.outhome small{display:block;font-weight:400;color:var(--soft);font-size:14px}
+.suncard p{margin:6px 0 0;font-size:17px;line-height:1.55}
+.suncard .sunshop{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:15px}
+.conv h3{margin-bottom:12px}
+.convrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.convrow input{width:100%;min-height:52px;font-size:22px;font-weight:700;margin:0}
+.convrow .seg{grid-template-columns:auto auto}
+.convrow .seg button{min-width:64px;padding:0 12px;font-size:16px}
+.convout{margin-top:12px;min-height:44px;font-size:18px;line-height:1.4;overflow-wrap:anywhere}
+.convout b{font-size:28px;font-weight:900;color:var(--ink)}
+.convout em{font-style:normal;color:var(--soft);margin:0 4px}
+.convph{color:var(--soft);font-size:16px}
