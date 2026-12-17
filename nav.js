@@ -652,6 +652,7 @@
       <div class="navsheet" id="navsheet">
         <button type="button" class="navgrab" data-nsheet aria-label="展開或收起詳細資訊"><i></i></button>
         <div id="navsum"></div>
+        <div id="navwhen" hidden></div>
         <div class="navmore" id="navinfo"></div>
       </div>
     </div>
@@ -784,6 +785,7 @@
   const cardMode = () => stage === "compare" || (stage === "go" && from !== ME && !started);
   const syncCls = () => {
     document.body.classList.toggle("navon", stage !== "browse" && location.hash === "#nav");
+    drawWhen();
     $("nvwrap").classList.toggle("cardon", cardMode());
   };
   // 要放進畫面的點：起點、終點、路線、上下車站
@@ -852,6 +854,15 @@
       </div>`;
   };
   // 出發時間：放在比較交通方式的資訊卡最上面（收起時也看得到）
+  // 固定區塊 #navwhen：每 30 秒重畫、即時班次查到時都不重建（輸入框才不會失去焦點、選到一半的日期才不會不見）
+  //  只有切換「現在出發／選時間」、或程式自己改出發時間（force）時才重畫
+  let whenSig = "";
+  const drawWhen = force => {
+    const el = $("navwhen"), sig = when ? "pick" : "now";
+    el.hidden = stage !== "compare";
+    if (el.hidden || (!force && sig === whenSig && el.firstChild)) return;
+    whenSig = sig; el.innerHTML = whenHTML();
+  };
   const whenHTML = () => `<div class="nvwhen">
       <div class="seg"><button type="button" data-nwhen="now" class="${when ? "" : "on"}">現在出發</button><button type="button" data-nwhen="pick" class="${when ? "on" : ""}">選時間</button></div>
       ${when ? `<div class="nvdt"><input type="date" id="nvdate" value="${when.date}" aria-label="出發日期"><input type="time" id="nvtime" value="${hm(when.min)}" aria-label="出發時間"></div>` : ""}
@@ -896,7 +907,8 @@
     if (walk && walk.min <= 10) rec = "walk";
     else if (opts.length) rec = opts.reduce((a, b) => (b.eta < a.eta ? b : a)).id;
     else if (walk) rec = "walk";
-    const none = !walk && !opts.length && !fetching;
+    // 還在下載街道或查即時班次：先不要說「太遠了」
+    const none = !walk && !opts.length && !fetching && lv.state !== "busy";
     return { o, sd, c, walk, opts, t, live: t === lv.t, lvBusy: lv.state === "busy", fetching, rec, far: none && inSwiss(o) && sd > 5000, arrow: none && !(inSwiss(o) && sd > 5000) };
   };
   const pickCard = id => {
@@ -1010,13 +1022,14 @@
     $("navban").innerHTML = "";
     const k = cards, c = clk(), tz = tzH();
     const n = (k.walk ? 1 : 0) + (k.opts?.length || 0);
-    const head = `<div class="nsrow nvch0" data-nsheet><div class="nst wide"><b>怎麼去 ${esc(dest.n)}</b><small class="nvpull">${n ? `往上拉看 ${n} 種走法` : "往上拉看詳細"}</small></div><button type="button" class="nend nx" data-nclear aria-label="取消">✕</button></div>${whenHTML()}`;
+    const head = `<div class="nsrow nvch0" data-nsheet><div class="nst wide"><b>怎麼去 ${esc(dest.n)}</b><small class="nvpull">${n ? `往上拉看 ${n} 種走法` : "往上拉看詳細"}</small></div><button type="button" class="nend nx" data-nclear aria-label="取消">✕</button></div>`;
     let more = "";
     if (k.wait) {
       const date = tripDay(), list = [stayOf(date), ...todayPlaces(date)].filter((p, i, a) => p && a.indexOf(p) === i && !same(p, dest)).slice(0, 8);
       more = `<div class="nvwait"><b>📡 正在找你的位置…</b><small>${esc(gpsErr || "到戶外比較快，GPS 不用網路")}</small></div>
         <h4>或選你現在在哪：</h4><div class="navlist">${list.map(p => `<button type="button" class="navit" data-nfrom="${p.id}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b></span></button>`).join("")}</div>`;
     } else if (k.here) more = `<div class="nvwait"><b>🎉 你已經在 ${esc(dest.n)} 附近了</b><small>看一下四周的招牌。</small></div>`;
+    else if (!k.walk && !k.fetching && !k.opts.length && k.lvBusy) more = `<div class="nvwait"><b>🔍 正在查班次…</b><small>用網路查 SBB 時刻表，大約幾秒鐘</small></div>`;
     else if (k.far) more = `<div class="nvfar"><b>🚆 太遠了，請搭車</b><small>直線 ${fmtD(k.sd)}，走路不適合，而且手機裡沒有存這段的班次。</small></div>${sbbBtns(k.o, dest)}`;
     else {
       const walkCard = k.walk ? `<button type="button" class="nvcard${k.rec === "walk" ? " rec" : ""}" data-ncard="walk">
@@ -1289,13 +1302,15 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
     const rv = Math.hypot(W, H) / 2 / s;
     // 縮得很小時（例如琉森 → Zermatt）不畫街道、鐵路、湖泊，只畫路線、站點和圖示：拖曳、縮放才順
+    //  （湖泊只有存起來的城市範圍才有，縮小後會被切成直線或只剩小點，所以也不畫）
     const lowZ = s < (window.__lowZ ?? 0.06); // __lowZ：只給效能測試用（設 0 模擬改之前照樣畫街道）
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     if (!lowZ) for (const a of D.areas) {
       if (a.gb[2] < view.x - rv || a.gb[0] > view.x + rv || a.gb[3] < view.y - rv || a.gb[1] > view.y + rv) continue;
-      const p = paths(a), lx = view.x - a.ox, ly = view.y - a.oy;
+      const lx = view.x - a.ox, ly = view.y - a.oy;
       const A = s * c, B = -s * sn, C = -s * sn, Dd = -s * c;
       ctx.setTransform(dpr * A, dpr * B, dpr * C, dpr * Dd, dpr * (W / 2 - (A * lx + C * ly)), dpr * (H / 2 - (B * lx + Dd * ly)));
+      const p = paths(a);
       const st = (path, color, px, dash) => { ctx.strokeStyle = color; ctx.lineWidth = px / s; ctx.setLineDash(dash ? dash.map(v => v / s) : []); ctx.stroke(path); };
       ctx.fillStyle = P.water; ctx.fill(p.water);
       st(p.river, P.water, Math.max(3, 12 * s));
@@ -1544,6 +1559,7 @@
   body.addEventListener("change", e => {
     if (e.target.id === "nvdate" || e.target.id === "nvtime") {
       const d = $("nvdate")?.value, t = $("nvtime")?.value;
+      // 輸入框不重建：焦點和選好的值都留著，只重算卡片
       if (d && /^\d\d:\d\d$/.test(t || "")) { when = { date: d, min: toMin(t) }; resetTrip(); stage = "compare"; replan(); }
     }
   });
@@ -1561,7 +1577,7 @@
     else if (ds.nwhen) {
       if (ds.nwhen === "now") when = null;
       else if (!when) { const c = clockFor(origin() || here(), dest); const d0 = c.key >= T.start && c.key <= T.end ? c.key : tripDay(); when = { date: d0, min: Math.ceil(c.min / 5) * 5 % 1440 }; }
-      resetTrip(); stage = "compare"; drawTop(); replan();
+      resetTrip(); stage = "compare"; drawTop(); drawWhen(true); replan();
     }
     else if (ds.ncard) pickCard(ds.ncard);
     else if (ds.nclear != null) endNav();
@@ -1616,7 +1632,7 @@
       setMe: (lat, lon, acc = 10) => onPos({ coords: { latitude: lat, longitude: lon, accuracy: acc } }),
       setFrom: q => setField("from", q === "me" ? ME : (typeof q === "string" ? resolve(q) : q)),
       setTo: q => setField("to", typeof q === "string" ? resolve(q) : q),
-      setWhen: (date, t) => { when = date ? { date, min: toMin(t) } : null; resetTrip(); stage = dest ? "compare" : "browse"; drawTop(); replan(); },
+      setWhen: (date, t) => { when = date ? { date, min: toMin(t) } : null; resetTrip(); stage = dest ? "compare" : "browse"; drawTop(); drawWhen(true); replan(); },
       pickCard, tap: tapAt, longPress: longAt, data: () => D, get toilets() { return D?.wc || []; }, nearestWC: (lat, lon) => nearestWC({ lat, lon }), openNow, setWC, goNearestWC, hasWC, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan,
       fitPts, freeRect, fitRoute, gmapsLink, fmtM, tzTxt, setSheet, get autoFit() { return autoFit; }, get sheetOpen() { return sheetOpen; }, get topOpen() { return topOpen; },
       perf: () => { const t0 = performance.now(); render(); return performance.now() - t0; }
