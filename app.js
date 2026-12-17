@@ -18,6 +18,17 @@
   const wxQ = q => `https://www.google.com/search?q=${enc(q + " 天氣")}`;
   const modeCls = h => ({ "火車": "train", "登山火車": "train", "船": "boat", "巴士": "bus", "纜車": "cable", "飛機": "plane", "飛行傘": "fly", "雪橇": "sled" }[h] || "");
   const clean = s => s.replace(/（.*?）/g, "").trim();
+  // 存在這支手機的設定（localStorage，key 都用 swiss27- 開頭）
+  const store = {
+    get(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  // 金額：「1,200」是一千二（逗號後面剛好 3 位數＝千分位），「12,50」是 12.5（歐洲寫法的小數點）
+  const parseAmt = v => {
+    const s = String(v ?? "").replace(/[\s'’]/g, "");
+    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) return parseFloat(s.replace(/,/g, ""));
+    return parseFloat(s.replace(",", "."));
+  };
 
   // ---------- 溫度刻度 ----------
   const LO = -16, HI = 8;
@@ -48,6 +59,10 @@
       <img src="icon-180.png" alt="" width="56" height="56">
       <span><b>加到手機桌面</b><small>以後點桌面上的「瑞士」就能打開，不用找網址</small></span>
     </button>
+    <div class="box bigbox">
+      <span class="bigtxt"><b>🔠 字體放大</b><small>打開後全部的字放大一點，只存在這支手機</small></span>
+      <button type="button" class="swt" id="bigsw" role="switch" aria-checked="false" aria-label="字體放大"><i></i></button>
+    </div>
     <div class="box">
       <h3>路線</h3>
       <div class="route">${T.route.map((r, i) => `${i ? '<span class="arr">→</span>' : ""}<div class="stop"><b>${esc(r.city)}</b><small>${r.nights} 晚</small></div>`).join("")}</div>
@@ -136,8 +151,10 @@
   const chgTxt = o => o.chg ? `轉 ${o.chg} 次` : "直達";
   const lineTxt = o => rides(o).map(l => `${l.cat} ${l.num}`.trim()).join(" → ");
   const firstCat = o => rides(o)[0]?.cat || "";
-  const costCls = c => ({ pass: "ok", pay: "pay", check: "chk" }[c?.kind] || "chk");
-  const costTag = c => c ? `<span class="cost ${costCls(c)}">${c.kind === "pass" ? "已含" : c.kind === "pay" ? "另購" : "現場確認"}</span>` : "";
+  // 費用標籤：交通卡和地圖的比較卡片共用
+  const COST = { pass: ["ok", "Pass 免費"], half: ["half", "Pass 半價"], res: ["res", "Pass 可搭・要另付訂位費"], pay: ["pay", "要另外買票"], check: ["chk", "價格請看 SBB App"] };
+  const costCls = c => (COST[c?.kind] || COST.check)[0];
+  const costTag = c => c ? `<span class="cost ${costCls(c)}">${(COST[c.kind] || COST.check)[1]}</span>` : "";
   // 纜車這類隨到隨搭：班次間隔都在 3 分鐘內
   const continuous = os => os.length > 2 && os.every((o, i) => !i || (toMin(o.dep) - toMin(os[i - 1].dep)) <= 3);
   const toMin = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
@@ -220,7 +237,7 @@
     if (!p || /來回票/.test(p)) return "";
     if (/開始用/.test(p)) return `<span class="pass ok">Pass 免費</span>`;
     const [cls, txt] = /半價/.test(p) ? ["half", "Pass 半價"] : /折扣/.test(p) ? ["half", "Pass 可能有折扣"]
-      : /另外買票|另購|沒有折扣/.test(p) ? ["pay", "要另外買票"] : /可搭|已包含|含/.test(p) ? ["ok", "Pass 免費"] : ["", ""];
+      : /另外買票|另購|沒有折扣/.test(p) ? ["pay", "要另外買票"] : /訂位|訂座/.test(p) ? ["res", "Pass 可搭・要另付訂位費"] : /可搭|已包含|含/.test(p) ? ["ok", "Pass 免費"] : ["", ""];
     return txt ? `<span class="pass ${cls}">${txt}</span>` : "";
   };
   const ticket = r => {
@@ -328,10 +345,6 @@
   }).join("");
 
   // ---------- 行李 ----------
-  const store = {
-    get(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
-  };
   let checked = new Set(store.get("swiss27-pack", []));
   let custom = store.get("swiss27-custom", []);
 
@@ -502,8 +515,17 @@
   // ---------- 相簿 ----------
   $("albumbtn").href = T.album;
 
+  // ---------- 字體放大（存在這支手機） ----------
+  const setBig = on => {
+    document.documentElement.classList.toggle("big", on);
+    $("bigsw")?.setAttribute("aria-checked", String(on));
+    window.dispatchEvent(new Event("resize")); // 地圖等用 canvas 的畫面重算大小
+  };
+  setBig(!!store.get("swiss27-big", false));
+  $("bigsw")?.addEventListener("click", () => { const on = !store.get("swiss27-big", false); store.set("swiss27-big", on); setBig(on); });
+
   // 給 food.js 共用
-  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store };
+  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls };
 
   // ---------- 分頁切換 ----------
   const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots", "nav"];

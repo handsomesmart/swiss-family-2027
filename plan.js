@@ -38,7 +38,7 @@
   const passBadge = p => {
     if (!p || /來回票/.test(p)) return "";
     if (/開始用/.test(p)) return `<span class="pass ok">Pass 免費</span>`;
-    const [c, t] = /半價/.test(p) ? ["half", "Pass 半價"] : /折扣/.test(p) ? ["half", "Pass 可能有折扣"] : /另外買票|另購|沒有折扣/.test(p) ? ["pay", "要另外買票"] : /可搭|已包含|含/.test(p) ? ["ok", "Pass 免費"] : ["", ""];
+    const [c, t] = /半價/.test(p) ? ["half", "Pass 半價"] : /折扣/.test(p) ? ["half", "Pass 可能有折扣"] : /另外買票|另購|沒有折扣/.test(p) ? ["pay", "要另外買票"] : /訂位|訂座/.test(p) ? ["res", "Pass 可搭・要另付訂位費"] : /可搭|已包含|含/.test(p) ? ["ok", "Pass 免費"] : ["", ""];
     return t ? `<span class="pass ${c}">${t}</span>` : "";
   };
 

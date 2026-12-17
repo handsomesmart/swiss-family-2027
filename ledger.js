@@ -52,30 +52,39 @@
     if (!d.ok || !Array.isArray(d.list)) throw new Error(d.error || "bad");
     return d.list;
   };
+  // 新增和刪除分開送：每一步成功就馬上把那幾筆從 queue 拿掉，下一步失敗時才不會重送造成重複
+  let failed = false;
+  const inflight = new Set(); // 正在上傳的新增（這時按刪除，要排一筆刪除，不能直接拿掉）
+  const drop = ops => { queue = queue.filter(q => !ops.includes(q)); store.set(K.q, queue); };
   const sync = async () => {
     if (!API || busy) return;
     busy = true; status("同步中…");
     try {
-      const sent = queue.length;
-      const adds = queue.slice(0, sent).filter(q => q.op === "add").map(q => q.item);
-      const dels = queue.slice(0, sent).filter(q => q.op === "del").map(q => q.id);
-      if (adds.length) list = await call({ op: "add", items: adds });
-      if (dels.length) list = await call({ op: "del", ids: dels });
-      if (!sent) list = await call();
-      queue = queue.slice(sent); // 同步期間新增的留著下次傳
+      const addOps = queue.filter(q => q.op === "add"), delOps = queue.filter(q => q.op === "del");
+      if (addOps.length) {
+        addOps.forEach(q => inflight.add(q));
+        try { list = await call({ op: "add", items: addOps.map(q => q.item) }); } finally { addOps.forEach(q => inflight.delete(q)); }
+        store.set(K.list, list); drop(addOps);
+      }
+      if (delOps.length) { list = await call({ op: "del", ids: delOps.map(q => q.id) }); store.set(K.list, list); drop(delOps); }
+      if (!addOps.length && !delOps.length) { list = await call(); store.set(K.list, list); }
       const n = new Date();
       syncAt = `${n.getMonth() + 1}/${n.getDate()} ${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
-      store.set(K.list, list); store.set(K.q, queue); store.set(K.at, syncAt);
-    } catch {}
+      store.set(K.at, syncAt);
+      failed = false;
+    } catch { failed = true; }
     busy = false;
     draw();
+    if (!failed && queue.length) setTimeout(sync, 500); // 同步期間又記了或刪了，接著傳
   };
 
   // ---------- 畫面 ----------
   const status = txt => {
+    const off = syncAt ? `上次同步 ${esc(syncAt)}，現在連不上` : "還沒同步過，現在連不上";
     $("lgstat").innerHTML = txt || (!API
       ? `<b class="warn">共用帳本還沒連上</b>，現在記的只存在這支手機。${S.IN_CLAUDE ? "要一起記帳，請用家人版網址打開。" : ""}`
-      : queue.length ? `<b class="warn">有 ${queue.length} 筆還沒上傳</b>（沒網路時先存在手機，有網路會自動補傳）`
+      : queue.length ? `<b class="warn">有 ${queue.length} 筆還沒上傳</b>${failed ? `・${off}` : ""}（沒網路時先存在手機，有網路會自動補傳）`
+      : failed ? `<b class="warn">${off}</b>`
       : `已和大家同步${syncAt ? `・${esc(syncAt)}` : ""}`);
   };
 
@@ -126,7 +135,7 @@
 
   $("lgform").addEventListener("submit", e => {
     e.preventDefault();
-    const amount = parseFloat(String($("lgamt").value).replace(",", "."));
+    const amount = S.parseAmt($("lgamt").value);
     if (!(amount > 0)) { $("lgamt").focus(); $("lgmsg").textContent = "請輸入金額。"; return; }
     const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), date: $("lgdate").value || iso, item: $("lgitem").value.trim(), amount, cur, cat };
     queue.push({ op: "add", item }); store.set(K.q, queue);
@@ -142,7 +151,7 @@
     if (armed !== id) { armed = id; draw(); setTimeout(() => { if (armed === id) { armed = null; draw(); } }, 4000); return; }
     armed = null;
     const qi = queue.findIndex(q => q.op === "add" && q.item.id === id);
-    if (qi >= 0) queue.splice(qi, 1); else queue.push({ op: "del", id });
+    if (qi >= 0 && !inflight.has(queue[qi])) queue.splice(qi, 1); else queue.push({ op: "del", id });
     store.set(K.q, queue); draw(); sync();
   });
   $("lgsync").addEventListener("click", sync);

@@ -160,7 +160,9 @@ section.page.on{display:block}
 .cost{font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;white-space:nowrap}
 .cost.ok{background:#2e8b57;color:#fff}
 .cost.pay{background:#d23a2c;color:#fff}
-.cost.chk{background:var(--gold);color:#1d2833}
+.cost.half{background:var(--gold);color:#1d2833}
+.cost.res{background:#c2600c;color:#fff}
+.cost.chk{background:var(--ice);color:var(--ink);border:1px solid var(--line)}
 .cmp{display:grid;gap:12px;margin-top:8px}
 .crow .cn{font-weight:700;font-size:15px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .cbar{position:relative;height:24px;margin-top:4px;background:var(--ice);border-radius:6px}
@@ -493,6 +495,7 @@ footer{text-align:center;color:var(--soft);font-size:13px;padding:24px 16px 8px}
 .pass.ok{background:#2e8b57;color:#fff}
 .pass.half{background:var(--gold);color:#1d2833}
 .pass.pay{background:#d23a2c;color:#fff}
+.pass.res{background:#c2600c;color:#fff}
 .extra{margin:12px 0 0;padding:10px 14px;border-radius:12px;background:light-dark(#fff4dc,#3a3020);font-size:15px}
 .extra.free{background:light-dark(#e6f4ec,#1d3327)}
 .extra ul{margin:4px 0 0;padding-left:20px}
@@ -595,6 +598,7 @@ footer{text-align:center;color:var(--soft);font-size:13px;padding:24px 16px 8px}
 .htabs button{border:0;background:none;border-radius:10px;min-height:46px;font:inherit;font-weight:700;font-size:15px;color:var(--soft);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px}
 .htabs button small{font-size:12px;background:var(--line);border-radius:999px;padding:0 6px;color:var(--ink)}
 .htabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.1)}
+html.big .htabs button{font-size:14px;gap:3px;padding:0 2px;white-space:nowrap}html.big .htabs button small{font-size:11px;padding:0 5px}
 .hlist{display:flex;flex-direction:column}
 .hitem{display:flex;align-items:center;gap:10px;text-align:left;border:0;border-bottom:1px dashed var(--line);background:none;padding:10px 2px;font:inherit;color:inherit;cursor:pointer;min-height:60px;width:100%}
 .hitem:last-child{border-bottom:0}
@@ -814,3 +818,16 @@ body.navon nav.tabs,body.navon footer,body.navon .offbar{display:none}
 .navcard h4{margin:14px 0 4px;font-size:15px}
 .navg{margin:10px 0 0;font-size:14px}
 .navg a{color:var(--soft);font-weight:700}
+
+/* ---------- 字體放大（首頁開關，html.big） ---------- */
+.bigbox{display:flex;align-items:center;gap:14px}
+.bigtxt{flex:1;min-width:0;display:flex;flex-direction:column}
+.bigtxt b{font-size:18px}
+.bigtxt small{color:var(--soft);font-size:14px;line-height:1.45}
+.swt{flex:none;position:relative;width:64px;height:38px;border-radius:999px;border:0;background:var(--line);cursor:pointer;padding:0;transition:background .2s}
+.swt i{position:absolute;top:4px;left:4px;width:30px;height:30px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .2s}
+.swt[aria-checked=true]{background:#2e8b57}
+.swt[aria-checked=true] i{transform:translateX(26px)}
+/* 字都用 px 寫，所以用 zoom 整頁放大約 15%；地圖的 canvas 不放大（手指拖曳、縮放的座標才對得上） */
+html.big section.page:not(#nav),html.big nav.tabs,html.big #nav .wrap>:not(#navbody),html.big #navst,html.big #navpick,html.big #navfoot,html.big .navban,html.big .navsheet,html.big .navctl{zoom:1.15}
+html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom,0px) + 16px)}

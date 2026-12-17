@@ -6,6 +6,8 @@
   // Android 的「安裝」事件可能在輸入密碼前就發生，先存起來給 app.js 用
   addEventListener("beforeinstallprompt", e => { e.preventDefault(); window.__bip = e; });
   const KEY = "swiss27-key", ITER = 300000;
+  // 字體放大（首頁的開關）：一開始就套用，才不會先閃一下小字
+  try { if (JSON.parse(localStorage.getItem("swiss27-big"))) document.documentElement.classList.add("big"); } catch {}
   // 版本號（打包時寫在 index.html 的 gate.js?v=…）：每個檔案都帶同一個版本，手機才不會新舊檔案混用
   const VER = (/[?&]v=(\w+)/.exec(document.currentScript?.src || "") || [])[1];
   const vq = f => VER ? f + "?v=" + VER : f;
