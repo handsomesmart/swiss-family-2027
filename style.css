@@ -764,60 +764,131 @@ nav.tabs a svg{transition:transform .15s}
 #cal .chk,#recap .chk{padding-left:0;padding-right:0}
 #cal .chk input:checked+span,#recap .chk input:checked+span{text-decoration:none;color:var(--ink)}
 
-/* ---------- 離線導航 ---------- */
-.navst{margin:4px 0 12px;padding:10px 14px;border-radius:12px;background:var(--ice);font-size:14px;font-weight:700}
-.navsearch input{width:100%;min-height:50px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:8px 16px;font-size:17px}
-.navgrp h4{margin:18px 0 8px;font-size:15px;color:var(--soft)}
-.navlist{display:grid;gap:8px;margin-top:8px}
-.navit{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);text-align:left;cursor:pointer;color:var(--ink)}
-.navit i{font-style:normal;font-size:24px;line-height:1}
-.navit span{display:flex;flex-direction:column}
-.navit small{font-size:13px;color:var(--soft);line-height:1.4}
-.navopts{display:grid;gap:8px;margin:12px 0}
-.navopt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:10px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card);text-align:left;cursor:pointer;color:var(--ink)}
-.navopt.on{border-color:var(--red);background:var(--tint)}
-.navopt b{font-size:18px}
-.navopt small{font-size:13px;color:var(--soft)}
-.navopt em{font-style:normal;font-size:13px;font-weight:700;color:#2e7d4f}
-.navopt em.hurry{color:var(--red)}
-.navsteps{list-style:none;padding:0;margin:10px 0 14px}
-.navsteps li{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);line-height:1.5}
-.navsteps li>i{font-style:normal;font-size:20px;line-height:1.4}
-/* 導航中：全螢幕地圖＋上方轉彎提示＋下方資訊卡 */
-.navfull{position:fixed;inset:0;z-index:45;background:#efe9df}
-.navfull[hidden]{display:none}
-body.navon{overflow:hidden}
-body.navon nav.tabs,body.navon footer,body.navon .offbar{display:none}
-.navmap{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none}
-.navmap canvas{display:block;width:100%;height:100%;touch-action:none}
-.navctl{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 118px);display:flex;flex-direction:column;gap:10px}
-.navctl button{width:48px;height:48px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 3px 12px rgba(0,0,0,.25);font-size:20px;font-weight:700;cursor:pointer}
+/* ---------- 地圖頁：像手機導航 App（上方「從／到」→ 轉彎提示 → 地圖 → 資訊卡） ---------- */
+body.navpage{overflow:hidden;padding-bottom:0}
+body.navpage footer{display:none}
+#nav .navwrap{padding:0;max-width:none}
+.nvwrap{position:fixed;left:0;right:0;top:0;bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px));z-index:10;display:flex;flex-direction:column;background:var(--bg)}
+html.big .nvwrap{bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom,0px))}
+body.navon .nvwrap{bottom:0}
+/* 地圖：手勢全部由程式處理，iPhone 長按不要跳出拷貝選單或放大鏡 */
+.navmap{position:relative;flex:1 0 200px;min-height:200px;overflow:hidden;background:#efe9df;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.navmap canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.navmap .navctl,.navmap .nvhint,.navmap .navpop{user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+/* 上方：從／到 */
+.nvtop{flex:none;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.12);z-index:3}
+.nvft{display:flex;align-items:center;gap:8px}
+.nvrows{flex:1;min-width:0;display:grid;gap:6px}
+.nvf{display:flex;align-items:center;gap:10px;min-height:56px;width:100%;padding:6px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.nvf small{flex:none;font-size:15px;font-weight:700;color:var(--soft)}
+.nvf b{min-width:0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nvf.empty b{color:var(--soft);font-weight:500}
+.nvswap{flex:none;width:56px;height:56px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:26px;font-weight:900;cursor:pointer}
+.nvwhen{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.nvwhen .seg{flex:none}
+.nvwhen .seg button{min-height:48px;padding:0 14px;font-size:17px}
+.nvdt{display:flex;gap:6px;flex:1 1 100%;min-width:0}
+.nvdt input{min-width:0;flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:17px;padding:4px 8px}
+.nvtop.one{padding-bottom:6px}
+.nvone{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:4px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.nvone span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px}
+.nvone small{font-size:15px;color:var(--soft)}
+.nvone i{font-style:normal;font-size:20px;color:var(--soft)}
+/* 地圖上的按鈕和提示 */
+.navctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-end;gap:10px;max-height:calc(100% - 20px);z-index:4}
+.navctl button{width:56px;height:56px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 3px 12px rgba(0,0,0,.25);font-size:22px;font-weight:700;cursor:pointer}
 .navctl button.on{background:var(--blue);color:#fff}
-.navban{position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);max-width:600px;margin:0 auto;display:flex;align-items:center;gap:14px;min-height:92px;padding:14px 18px;border-radius:22px;background:#17324d;color:#fff;box-shadow:0 8px 26px rgba(0,0,0,.3)}
+.nvhint{position:absolute;left:10px;right:78px;top:10px;z-index:4;display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:14px;background:#17324d;color:#fff;font-size:16px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.nvhint[hidden]{display:none}
+.nvhint span{flex:1}
+.nvhx{flex:none;min-height:44px;padding:0 14px;border-radius:12px;border:0;background:#fff;color:#17324d;font:inherit;font-weight:900;cursor:pointer}
+/* 點圖示、長按跳出的小卡片：外層不放大（對準圖示），內層卡片才放大 */
+.navpop{position:absolute;width:0;height:0;z-index:5}
+.navmap.popon .navctl,.navmap.popon .nvhint{display:none}
+.navpop[hidden]{display:none}
+.npcard{position:absolute;left:0;bottom:16px;transform:translateX(-50%);width:min(300px,calc(100vw - 40px));padding:14px 16px;border-radius:18px;background:var(--card);color:var(--ink);box-shadow:0 8px 26px rgba(0,0,0,.3)}
+.navpop.below .npcard{bottom:auto;top:16px}
+.npx{position:absolute;right:6px;top:6px;width:44px;height:44px;border:0;border-radius:50%;background:none;color:var(--soft);font-size:20px;cursor:pointer}
+.npt{display:block;font-size:19px;line-height:1.35;padding-right:36px}
+.npk{display:block;color:var(--soft);font-size:15px;margin-top:2px}
+.npb{margin:8px 0 0;font-size:16px;line-height:1.5}
+.npbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.npbtns .btn{min-height:56px;font-size:17px;padding:6px 8px}
+/* 轉彎提示 */
+.navban{flex:none;display:flex;align-items:center;gap:14px;min-height:80px;margin:0;padding:10px 16px;background:#17324d;color:#fff;z-index:2}
 .navban:empty{display:none}
 .nbi{flex:none;width:58px;height:58px;display:flex;align-items:center;justify-content:center}
 .nbi svg{width:56px;height:56px;fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 .nbi svg.nbarrow{fill:#ff8a78;stroke:none;transition:transform .25s}
-.nbe{font-size:42px;line-height:1}
+.nbe{font-size:40px;line-height:1}
 .nbt{display:flex;flex-direction:column;min-width:0}
-.nbt b{font-size:30px;font-weight:900;line-height:1.1}
-.nbt span{font-size:17px;line-height:1.35;margin-top:3px;opacity:.92}
-.navsheet{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--card);color:var(--ink);border-radius:24px 24px 0 0;box-shadow:0 -6px 26px rgba(0,0,0,.2);padding:0 16px calc(env(safe-area-inset-bottom,0px) + 12px)}
-.navgrab{display:block;width:100%;height:24px;border:0;background:none;cursor:pointer;padding:0}
-.navgrab i{display:block;width:42px;height:5px;border-radius:3px;background:var(--line);margin:9px auto 0}
+.nbt b{font-size:28px;font-weight:900;line-height:1.15}
+.nbt span{font-size:18px;line-height:1.35;margin-top:3px;opacity:.92}
+/* 下方資訊卡 */
+.navsheet{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;position:relative;z-index:3;background:var(--card);color:var(--ink);border-radius:22px 22px 0 0;box-shadow:0 -6px 22px rgba(0,0,0,.18);padding:0 14px calc(env(safe-area-inset-bottom,0px) + 10px);margin-top:-14px}
+body:not(.navon) .navsheet{padding-bottom:10px}
+.navgrab{display:block;width:100%;height:22px;border:0;background:none;cursor:pointer;padding:0}
+.navgrab i{display:block;width:42px;height:5px;border-radius:3px;background:var(--line);margin:8px auto 0}
 .nsrow{display:flex;align-items:center;gap:6px;cursor:pointer}
 .nst{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
-.nst b{font-size:25px;font-weight:900;line-height:1.15}
-.nst small{font-size:13px;color:var(--soft)}
+.nst b{font-size:24px;font-weight:900;line-height:1.2}
+.nst small{font-size:15px;color:var(--soft)}
 .nst.wide{flex:2;align-items:flex-start}
-.nst.wide b{font-size:20px}
-.nend{flex:none;min-width:78px;min-height:50px;margin-left:6px;border:0;border-radius:16px;background:var(--red);color:#fff;font:inherit;font-weight:900;font-size:17px;cursor:pointer}
-.nto{margin:8px 0 2px;font-size:13px;color:var(--soft);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.navmore{display:none;max-height:min(46vh,460px);overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
+.nst.wide b{font-size:19px}
+.nend,.ngo{flex:none;min-width:80px;min-height:56px;margin-left:6px;padding:0 14px;border:0;border-radius:16px;background:var(--red);color:#fff;font:inherit;font-weight:900;font-size:18px;cursor:pointer}
+.ngo{background:var(--blue)}
+.nend.nx{min-width:56px;background:var(--tint);color:var(--ink)}
+.nto{margin:6px 0 0;font-size:15px;color:var(--soft);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nsx{margin-top:8px}
+.nsx .btn{margin-top:6px}
+.navmore{display:none;flex:1 1 auto;min-height:0;max-height:min(40vh,420px);overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
 .navsheet.open .navmore{display:block}
-.navcard h4{margin:14px 0 4px;font-size:15px}
-.navg{margin:10px 0 0;font-size:14px}
+.navcard h4,.nvcards h4{margin:14px 0 4px;font-size:16px}
+.navg{margin:10px 0 0;font-size:15px}
 .navg a{color:var(--soft);font-weight:700}
+.navst{margin:8px 0;padding:10px 14px;border-radius:12px;background:var(--ice);font-size:15px;font-weight:700}
+.navsteps{list-style:none;padding:0;margin:10px 0 14px}
+.navsteps li{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);line-height:1.5;font-size:17px}
+.navsteps li>i{font-style:normal;font-size:20px;line-height:1.4}
+.navsteps .pl{font-style:normal;font-size:14px;font-weight:700;background:var(--gold);color:#3b2a00;border-radius:6px;padding:0 6px;white-space:nowrap}
+/* 比較交通方式 */
+.nvcards{display:grid;gap:10px;margin:10px 0}
+.nvcard{display:block;width:100%;padding:12px 14px;border-radius:16px;border:2px solid var(--line);background:var(--card);color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.nvcard.rec{border-color:#2e8b57;background:light-dark(#f0faf3,#1c2e23)}
+.nvcard.dim{cursor:default;opacity:.8}
+.nvct{display:flex;align-items:center;gap:8px}
+.nvct i{font-style:normal;font-size:24px}
+.nvct b{flex:1;font-size:20px;line-height:1.3}
+.nvrec{flex:none;font-style:normal;font-size:14px;font-weight:900;color:#fff;background:#2e8b57;border-radius:999px;padding:3px 10px}
+.nvcd{margin-top:4px;font-size:17px;line-height:1.45}
+.nvcl{margin-top:2px;font-size:16px;color:var(--soft)}
+.nvcc{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.nvprice{font-size:15px;color:var(--soft)}
+.nvslack{display:block;margin-top:6px;font-style:normal;font-size:15px;font-weight:700;color:#2e7d4f}
+.nvslack.hurry{color:var(--red)}
+.nvwarn{margin:8px 0 0;padding:8px 12px;border-radius:12px;background:light-dark(#fff3e6,#3a2a16);color:light-dark(#8a4b00,#ffc98a);font-size:16px;font-weight:700}
+.nvfar,.nvwait{display:flex;flex-direction:column;gap:4px;margin:10px 0;padding:14px 16px;border-radius:16px;background:var(--ice)}
+.nvfar b,.nvwait b{font-size:21px}
+.nvfar small,.nvwait small{font-size:16px;line-height:1.5}
+.nvsbb{display:grid;gap:8px;margin:8px 0}
+.nvsbb .btn{flex-direction:column;gap:0}
+.nvsbb .btn small{font-size:14px;font-weight:500;opacity:.85}
+/* 選地點（全螢幕） */
+.nvpick{position:fixed;inset:0;z-index:50;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--bg);padding:calc(env(safe-area-inset-top,0px) + 8px) 14px 40px}
+.nvpick[hidden]{display:none}
+body.nvpicking{overflow:hidden}
+.nvph{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.nvph b{font-size:21px}
+.nvback{min-height:56px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:700;font-size:18px;cursor:pointer}
+.navsearch input{width:100%;min-height:56px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 16px;font-size:18px}
+.navgrp h4{margin:18px 0 8px;font-size:16px;color:var(--soft)}
+.navlist{display:grid;gap:8px;margin-top:8px}
+.navit{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);text-align:left;cursor:pointer;color:var(--ink);font:inherit}
+.navit i{font-style:normal;font-size:24px;line-height:1}
+.navit span{display:flex;flex-direction:column;min-width:0}
+.navit b{font-size:18px}
+.navit small{font-size:15px;color:var(--soft);line-height:1.4}
+body.navon nav.tabs,body.navpage .offbar{display:none}
 
 /* ---------- 字體放大（首頁開關，html.big） ---------- */
 .bigbox{display:flex;align-items:center;gap:14px}
@@ -829,7 +900,7 @@ body.navon nav.tabs,body.navon footer,body.navon .offbar{display:none}
 .swt[aria-checked=true]{background:#2e8b57}
 .swt[aria-checked=true] i{transform:translateX(26px)}
 /* 字都用 px 寫，所以用 zoom 整頁放大約 15%；地圖的 canvas 不放大（手指拖曳、縮放的座標才對得上） */
-html.big section.page:not(#nav),html.big nav.tabs,html.big #nav .wrap>:not(#navbody),html.big #navst,html.big #navpick,html.big #navfoot,html.big .navban,html.big .navsheet,html.big .navctl{zoom:1.15}
+html.big section.page:not(#nav),html.big nav.tabs,html.big .nvtop,html.big .navban,html.big .navsheet,html.big .navctl,html.big .nvhint,html.big .npcard,html.big .nvpick{zoom:1.15}
 html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom,0px) + 16px)}
 
 /* ---------- 首頁：退房清單、週日提醒、台幣換算 ---------- */

@@ -29,8 +29,10 @@
   const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
   const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`; };
-  const tKey = () => keyOf(new Date());
-  const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  // 時間：瑞士的地點用瑞士時間；在台灣示範時用手機本地時間（不然會差 7 小時）
+  const localNow = () => { const n = new Date(); return { key: keyOf(n), min: n.getHours() * 60 + n.getMinutes(), dow: n.getDay() }; };
+  const swissNow = () => (S.swissNow ? S.swissNow() : localNow());
+  const clockFor = (o, d) => ((o && inSwiss(o)) || (d && inSwiss(d)) ? swissNow() : localNow());
   const toMin = t => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
   const hm = m => { m = Math.round(m); return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`; };
   const norm = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -423,29 +425,35 @@
   };
 
   // ---------- 班次 ----------
+  // 旅行的第幾天（行程都在瑞士，用瑞士日期）；還沒出發就用第一天
   const tripDay = () => {
-    const t = tKey();
+    const t = swissNow().key;
     if (t >= T.start && t <= T.end) return t;
     return t < T.start ? T.start : T.end;
   };
-  const transitOpts = (o, d, at) => {
-    const today = tKey(), nm = at ?? nowMin();
+  // clk：{ key 日期, min 幾點（分鐘）, dow 星期 }，可以是現在，也可以是自己選的出發時間
+  const transitOpts = (o, d, clk = clockFor(o, d)) => {
+    const today = clk.key;
     const near = D.tk.filter(k => { const a = D.stops[k.A], b = D.stops[k.B]; return a && b && llD(o, a) <= 1500 && llD(b, d) <= 1500; });
     if (!near.length) return { opts: [], none: true };
     const ds = [...new Set(near.map(k => k.date))];
     let date = today, est = false;
-    if (!ds.includes(today)) { const wd = new Date().getDay(); date = ds.find(x => parse(x).getDay() === wd) || ds[0]; est = true; }
+    if (!ds.includes(today)) { date = ds.find(x => parse(x).getDay() === clk.dow) || ds[0]; est = true; }
+    const r = optsFrom(near.filter(k => k.date === date).map(k => ({ A: k.A, B: k.B, a: D.stops[k.A], b: D.stops[k.B], list: k.list })), o, d, clk.min);
+    return { ...r, date, est };
+  };
+  // 一組組「上車站→下車站＋班次」→ 接下來幾班（含走到車站、下車後走路）
+  const optsFrom = (groups, o, d, nm) => {
     const wA = new Map(), wB = new Map();
     const wk = (m, id, p, q) => { if (!m.has(id)) { const r = walkRoute(p, q); m.set(id, r ? r.len / WALK : llD(p, q) * 1.3 / WALK); } return m.get(id); };
     const all = [];
-    for (const k of near) {
-      if (k.date !== date) continue;
-      const a = D.stops[k.A], b = D.stops[k.B], wa = wk(wA, k.A, o, a), wb = wk(wB, k.B, b, d);
-      for (const c of k.list) {
+    for (const g of groups) {
+      const { a, b } = g, wa = wk(wA, g.A, o, a), wb = wk(wB, g.B, b, d);
+      for (const c of g.list) {
         const dep = toMin(c.d); let arr = toMin(c.a); if (arr < dep) arr += 1440;
         const slack = dep - (nm + wa);
         if (slack < -1) continue;
-        all.push({ id: `${k.A}|${k.B}|${c.d}|${c.a}`, k, c, a, b, wa, wb, dep, arr, eta: arr + wb, slack });
+        all.push({ id: `${g.A}|${g.B}|${c.d}|${c.a}`, c, a, b, wa, wb, dep, arr, eta: arr + wb, slack });
       }
     }
     // 同一個時間到的走法只留最輕鬆的：最晚出門（少等車）、轉車少
@@ -454,74 +462,190 @@
     const opts = []; let latest = -Infinity;
     for (const x of all) { const leave = x.dep - x.wa; if (leave <= latest + 2) continue; latest = leave; opts.push(x); if (opts.length >= 4) break; }
     opts.sort((x, y) => x.dep - y.dep);
-    return { opts, date, est, late: !opts.length };
+    return { opts, late: !opts.length };
   };
 
   // ============================================================
-  //  畫面
+  //  即時班次（有網路時）：transport.opendata.ch，失敗就用事先存好的
+  // ============================================================
+  const LIVE = new Map();
+  const nearStop = p => { let best = null, bd = 1500; for (const s of Object.values(D.stops)) { const d = llD(p, s); if (d < bd) { bd = d; best = s; } } return best; };
+  const stays = () => D.places.filter(p => p.k === "stay");
+  const nearStay = p => stays().some(s => llD(s, p) < 300);
+  const getJSON = async (u, test) => {
+    for (let i = 0; i < 2; i++) {
+      try {
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 12000);
+        const r = await fetch(u, { signal: ac.signal }); clearTimeout(to);
+        if (r.ok) { const d = await r.json(); if (test(d)) return d; }
+      } catch {}
+      await new Promise(r => setTimeout(r, 1200));
+    }
+    throw new Error("busy");
+  };
+  // 上下車站：先用存好的站（不用把座標送出去）；住宿附近一律只用存好的站
+  const stopFor = async p => {
+    const s = nearStop(p); if (s) return s;
+    if (nearStay(p)) return null;
+    const d = await getJSON(`https://transport.opendata.ch/v1/locations?x=${p.lat.toFixed(5)}&y=${p.lon.toFixed(5)}&type=station`, d => Array.isArray(d.stations));
+    const st = (d.stations || []).find(x => x.id && x.coordinate?.x && llD(p, { lat: x.coordinate.x, lon: x.coordinate.y }) < 1500);
+    return st ? { id: st.id, n: st.name, lat: st.coordinate.x, lon: st.coordinate.y, x: gx(st.coordinate.y), y: gy(st.coordinate.x) } : null;
+  };
+  const t5 = s => (s || "").slice(11, 16);
+  const liveFor = (o, d, clk) => {
+    if (navigator.onLine === false || S.IN_CLAUDE || !inSwiss(o) || !inSwiss(d)) return { state: "none" };
+    const k = `${o.lat.toFixed(4)},${o.lon.toFixed(4)}|${d.lat.toFixed(4)},${d.lon.toFixed(4)}|${clk.key}|${Math.round(clk.min / 5)}`;
+    const c = LIVE.get(k);
+    if (c && Date.now() - c.at < 120000) return c;
+    if (c?.state === "busy") return c;
+    const job = { state: "busy", at: Date.now() };
+    LIVE.set(k, job);
+    (async () => {
+      const [a, b] = await Promise.all([stopFor(o), stopFor(d)]);
+      if (!a || !b || a.id === b.id) { job.state = "none"; return; }
+      const wa = walkRoute(o, a), wm = wa ? wa.len / WALK : llD(o, a) * 1.3 / WALK;
+      const t0 = Math.max(0, Math.round(clk.min + wm));
+      const u = `https://transport.opendata.ch/v1/connections?from=${encodeURIComponent(a.id)}&to=${encodeURIComponent(b.id)}&date=${clk.key}&time=${hm(t0)}&limit=4`;
+      const cs = (await getJSON(u, x => Array.isArray(x.connections))).connections.filter(c => (c.from.departure || "").startsWith(clk.key));
+      const list = cs.map(c => ({
+        d: t5(c.from.departure), a: t5(c.to.arrival), dp: c.from.platform || "", ap: c.to.platform || "", c: c.transfers,
+        l: c.sections.map(s => s.journey ? {
+          k: `${s.journey.category || ""} ${String(s.journey.number ?? "").replace(/^0+(?=\d)/, "")}`.trim(), to: s.journey.to || "",
+          f: s.departure.station.name, fd: t5(s.departure.departure), fp: s.departure.prognosis?.platform || s.departure.platform || "",
+          t: s.arrival.station.name, ta: t5(s.arrival.arrival), tp: s.arrival.platform || ""
+        } : { w: s.walk?.duration ? Math.round(s.walk.duration / 60) : 0, f: s.departure.station.name, t: s.arrival.station.name })
+      }));
+      const r = optsFrom([{ A: a.id, B: b.id, a, b, list }], o, d, clk.min);
+      job.t = { ...r, date: clk.key, est: false, live: true }; job.state = "ok";
+    })().catch(() => { job.state = "fail"; }).finally(() => { job.at = Date.now(); if (stage === "compare") replan(); });
+    return job;
+  };
+
+  // ---------- 費用：搭車路段的起訖站對得上行程裡的交通卡，就用那張卡的標示 ----------
+  let COSTIX = null;
+  const costIx = () => {
+    if (COSTIX) return COSTIX;
+    COSTIX = [];
+    const TRX = typeof TRANSIT !== "undefined" ? TRANSIT : {};
+    for (const seg of Object.values(TRX)) for (const r of seg.routes || []) {
+      if (!r.cost) continue;
+      COSTIX.push({ a: norm(r.from), b: norm(r.to), cost: r.cost });
+      for (const o of r.opts || []) { const ls = (o.legs || []).filter(l => !l.walk && l.from && l.to); if (ls.length) COSTIX.push({ a: norm(ls[0].from), b: norm(ls[ls.length - 1].to), cost: r.cost }); }
+    }
+    return COSTIX;
+  };
+  const costOf = conn => {
+    const rs = conn.l.filter(l => l.w == null); if (!rs.length) return null;
+    const a = norm(rs[0].f), b = norm(rs[rs.length - 1].t);
+    const town = n => n.split(" ")[0];
+    const m = costIx().find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))
+      || costIx().find(x => town(x.a) === town(a) && town(x.b) === town(b) && town(a) !== town(b)); // 站名不完全一樣時，用城鎮比對（例如 Luzern Bahnhofquai）
+    return m ? m.cost : { kind: "check", text: "" };
+  };
+  const costHTML = c => !c ? "" : `${S.costTag ? S.costTag(c) : ""}${/CHF\s?\d/.test(c.text || "") ? `<small class="nvprice">${esc(c.text)}</small>` : ""}`;
+
+  // ============================================================
+  //  畫面：平常就能瀏覽的地圖、「從／到」、先比較交通方式，再開始導航
   // ============================================================
   const page = $("nav"); if (!page) return;
   const body = $("navbody");
   body.innerHTML = `
-    <p class="navst" id="navst">讀取離線地圖中…</p>
-    <div id="navpick"></div>
-    <!-- 導航中：全螢幕地圖、上方轉彎提示、下方可以拉開的資訊卡 -->
-    <div id="navgo" class="navfull" hidden>
-      <div class="navmap" id="navmap">
-        <canvas id="navcv" aria-label="導航地圖"></canvas>
-        <div class="navctl">
-          <button type="button" data-nme aria-label="回到我的位置" title="回到我的位置">📍</button>
-          <button type="button" data-ncomp aria-label="指南針：地圖跟著我轉" title="指南針">🧭</button>
-          <button type="button" data-nzoom="1" aria-label="放大">＋</button>
-          <button type="button" data-nzoom="-1" aria-label="縮小">－</button>
-        </div>
-      </div>
+    <div class="nvwrap" id="nvwrap">
+      <div class="nvtop" id="nvtop"></div>
       <div class="navban" id="navban" role="status" aria-live="polite"></div>
+      <div class="navmap" id="navmap">
+        <canvas id="navcv" aria-label="地圖：可以拖曳、縮放；點圖示看介紹，長按地圖可以選位置"></canvas>
+        <div class="navpop" id="navpop" hidden></div>
+      <div class="navctl" id="navctl">
+        <button type="button" data-nme aria-label="回到我的位置" title="回到我的位置">📍</button>
+        <button type="button" data-ncomp aria-label="指南針：地圖跟著我轉" title="指南針">🧭</button>
+        <button type="button" data-nzoom="1" aria-label="放大">＋</button>
+        <button type="button" data-nzoom="-1" aria-label="縮小">－</button>
+      </div>
+      <div class="nvhint" id="nvhint" role="status" hidden></div>
+      </div>
       <div class="navsheet" id="navsheet">
         <button type="button" class="navgrab" data-nsheet aria-label="展開或收起詳細資訊"><i></i></button>
         <div id="navsum"></div>
         <div class="navmore" id="navinfo"></div>
       </div>
     </div>
-    <p class="note" id="navfoot">地圖資料 © OpenStreetMap 貢獻者・班次來自 SBB 時刻表。班次是事先存好的，誤點或改月台要有網路時用 SBB App 確認。</p>`;
+    <div class="nvpick" id="nvpick" hidden></div>`;
   const cv = $("navcv"), map = $("navmap");
 
   // ---------- 狀態 ----------
-  let dest = null, plan = null, riding = null, manual = null, me = null, heading = null, pickId = null, lastPlan = 0;
-  const view = { x: gx(8.3), y: gy(47.05), s: 1.2, rot: 0, follow: true, headUp: false };
-  const here = () => (me && me.acc < 2000 ? me : manual);
+  //  stage：browse（看地圖）→ compare（選好從／到，比較交通方式）→ go（導航中；起點不是我的位置時先是預覽）
+  const ME = { me: true };
+  let from = ME, dest = null, when = null, stage = "browse", started = false, chosen = null, sel = null, cards = null;
+  let plan = null, riding = null, me = null, heading = null, lastPlan = 0, pop = null, pickField = null, mapPick = null;
+  let gpsErr = "", sheetOpen = false, lastMode = "", atStart = false;
+  const view = { x: gx(8.3), y: gy(47.05), s: 0.35, rot: 0, follow: false, headUp: false };
+  const here = () => (me && me.acc < 2000 ? me : null);           // 真正的 GPS 位置
+  const origin = () => (from === ME ? here() : from);              // 路線的起點
+  const clk = () => when ? { key: when.date, min: when.min, dow: parse(when.date).getDay(), set: true } : clockFor(origin() || here(), dest);
+  const same = (p, q) => !!(p && q && !q.me && !p.me && llD(p, q) < 25);
+  const wll = (x, y) => { const lat = y / KY; let lon = x / KX; if (lon > 60) lon = x / KXE; return { lat, lon }; };
 
-  // ---------- 選目的地 ----------
+  // ---------- 地點 ----------
   const todayPlaces = date => {
     const day = T.days.find(d => d.date === date), out = [];
     for (const it of day?.items || []) { if (!it.map) continue; const p = resolve(it.map)?.place; if (p && !out.includes(p)) out.push(p); }
     return out;
   };
   const stayOf = date => D.places.find(p => p.k === "stay" && date >= p.from && date < p.to) || D.places.filter(p => p.k === "stay").pop();
-  const item = p => {
-    const o = here();
-    const sub = [KIND[p.k] || "", o ? `離你 ${fmtD(llD(o, p))}` : "", p.ap ? "位置是大概的" : ""].filter(Boolean).join("・");
-    return `<button type="button" class="navit" data-np="${p.id}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b><small>${esc(sub)}</small></span></button>`;
+  // 小卡片的簡介：從行程資料拿
+  const blurb = p => {
+    if (!p?.q) return "";
+    if (p.k === "stay") return T.stays.find(s => s.from === p.from)?.note || "";
+    if (p.k === "dine") { const r = (T.dine || []).find(r => p.q.includes(r.addr) || p.q.includes(r.n)); if (r) return [r.meal, r.dish].filter(Boolean).join("：") || r.hours || ""; }
+    for (const sp of T.spots || []) for (const c of ["do", "eat", "buy"]) for (const e of sp[c] || []) if (e.where && p.q.includes(e.where)) return e.d || "";
+    for (const d of T.days) for (const it of d.items || []) if (it.map && p.q.includes(it.map) && it.note) return it.note;
+    if (p.k === "town") return (T.spots || []).find(s => s.id === p.sp)?.how || "";
+    return "";
   };
-  const drawPick = (q = "") => {
-    $("navgo").hidden = true; $("navpick").hidden = false;
-    const date = tripDay(), notYet = tKey() < T.start;
+  const pt = r => { const p = r.place || r; return { id: p.id, n: p.n, lat: p.lat, lon: p.lon, k: p.k || "pin", ap: p.ap, x: gx(p.lon), y: gy(p.lat) }; };
+  const subOf = p => { const g = here(); return [KIND[p.k] || "", g ? `離你 ${fmtD(llD(g, p))}` : "", p.ap ? "位置是大概的" : ""].filter(Boolean).join("・"); };
+  const item = (p, attr) => `<button type="button" class="navit" ${attr}="${esc(p.id)}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b><small>${esc(subOf(p))}</small></span></button>`;
+  // 搜尋：名稱完全符合 → 別名完全符合 → 名稱開頭符合 → 其他
+  const rank = (p, k) => { const n = norm(p.n); return n === k ? 0 : p.q.some(q => norm(q) === k) ? 1 : n.startsWith(k) ? 2 : 3; };
+  const searchPlaces = (q, other) => {
+    const k = norm(q); if (!k) return [];
+    return D.places.map((p, i) => [p, i]).filter(([p]) => norm(p.n + " " + p.q.join(" ")).includes(k) && !same(p, other))
+      .sort((a, b) => rank(a[0], k) - rank(b[0], k) || a[1] - b[1]).slice(0, 40).map(x => x[0]);
+  };
+
+  // ---------- 選地點（「從」「到」共用同一個畫面） ----------
+  const otherEnd = () => (pickField === "from" ? dest : from === ME ? null : from);
+  const openPick = field => {
+    pickField = field; closePop();
+    $("nvpick").hidden = false; document.body.classList.add("nvpicking");
+    drawPickList("");
+  };
+  const closePick = () => { $("nvpick").hidden = true; document.body.classList.remove("nvpicking"); pickField = null; };
+  const drawPickList = (q = "") => {
+    const other = otherEnd(), keep = p => p && !same(p, other);
+    const date = tripDay(), notYet = swissNow().key < T.start;
     const stay = stayOf(date);
     const seq = todayPlaces(date).filter(p => p !== stay);
     const sts = D.places.filter(p => p.k === "station" && p.days.includes(date));
     const recs = D.places.filter(p => ["do", "eat", "buy", "dine"].includes(p.k) && p.days.includes(date) && !seq.includes(p));
-    // 人不在瑞士（例如出發前在台灣）：給一個示範目的地，可以先練習怎麼用
-    const o = here(), demo = o && !inSwiss(o) ? `<div class="navgrp"><h4>🧪 先試試看（要有網路）</h4><div class="navlist">
-      ${DEMOS.map((p, i) => [p, i, llD(o, p)]).sort((a, b) => a[2] - b[2]).map(([p, i, d]) => `<button type="button" class="navit" data-ndemo="${i}"><i>${p.e}</i><span><b>${esc(p.n)}</b><small>從你現在的位置過去・離你 ${fmtD(d)}${d > 4000 ? "・太遠只能看方向" : ""}</small></span></button>`).join("")}</div>
+    const grp = (h, list) => { list = list.filter(keep); return list.length ? `<div class="navgrp"><h4>${h}</h4><div class="navlist">${list.map(p => item(p, "data-npick")).join("")}</div></div>` : ""; };
+    const g = here();
+    const demo = pickField === "to" && g && !inSwiss(g) ? `<div class="navgrp"><h4>🧪 先試試看（要有網路）</h4><div class="navlist">
+      ${DEMOS.map((p, i) => [p, i, llD(g, p)]).sort((a, b) => a[2] - b[2]).map(([p, i, d]) => `<button type="button" class="navit" data-ndemo="${i}"><i>${p.e}</i><span><b>${esc(p.n)}</b><small>從你現在的位置過去・離你 ${fmtD(d)}${d > 4000 ? "・太遠只能看方向" : ""}</small></span></button>`).join("")}</div>
       <p class="note">你現在不在瑞士。按上面的地點，會用網路下載附近的街道，示範導航怎麼用。選離你 4 公里內的，才會畫出走路路線。</p></div>` : "";
-    const grp = (h, list) => list.length ? `<div class="navgrp"><h4>${h}</h4><div class="navlist">${list.map(item).join("")}</div></div>` : "";
-    $("navpick").innerHTML = `
-      <div class="navsearch"><input type="search" id="navq" placeholder="搜尋地點，例如 Zermatt、車站、餐廳名字" value="${esc(q)}" aria-label="搜尋地點"></div>
+    $("nvpick").innerHTML = `
+      <div class="nvph"><button type="button" class="nvback" data-npback>‹ 返回</button><b>${pickField === "from" ? "從哪裡出發？" : "要去哪裡？"}</b></div>
+      <div class="navsearch"><input type="search" id="nvq" placeholder="搜尋地點，例如 Zermatt、車站、餐廳名字" value="${esc(q)}" aria-label="搜尋地點" enterkeyhint="search"></div>
       <div id="navres"></div>
       <div id="navgrps">
+        <div class="navlist">
+          ${pickField === "from" ? `<button type="button" class="navit" data-npme><i>📍</i><span><b>我的位置</b><small>${g ? `GPS ±${Math.round(g.acc)} 公尺` : gpsErr || "定位中…"}</small></span></button>` : ""}
+          <button type="button" class="navit" data-npmap><i>🗺️</i><span><b>在地圖上點一個位置</b><small>回到地圖，點一下要${pickField === "from" ? "出發" : "去"}的地方</small></span></button>
+        </div>
         ${demo}
         ${notYet ? `<p class="note">旅行還沒開始，先顯示 ${md(date)} 的地點。旅行時會自動顯示當天的。</p>` : ""}
-        ${stay ? grp("🏠 回住宿", [stay]) : ""}
+        ${grp("🏠 住宿", stay ? [stay] : [])}
         ${grp(`📅 ${md(date)} 的行程`, seq)}
         ${grp("🚉 今天會用到的車站", sts)}
         ${grp("🎯 附近推薦（做、吃、買、餐廳）", recs)}
@@ -529,11 +653,11 @@
     if (q) search(q);
   };
   const search = q => {
-    const k = norm(q), res = $("navres"), grps = $("navgrps");
-    if (!k) { res.innerHTML = ""; grps.hidden = false; return; }
+    const res = $("navres"), grps = $("navgrps"); if (!res) return;
+    if (!norm(q)) { res.innerHTML = ""; grps.hidden = false; return; }
     grps.hidden = true;
-    const hit = D.places.filter(p => norm(p.n + " " + p.q.join(" ")).includes(k)).slice(0, 40);
-    res.innerHTML = hit.length ? `<div class="navlist">${hit.map(item).join("")}</div>` : `<p class="note">離線地圖裡沒有「${esc(q)}」。可以換個字搜尋，或選上面的地點。</p>`;
+    const hit = searchPlaces(q, otherEnd());
+    res.innerHTML = hit.length ? `<div class="navlist">${hit.map(p => item(p, "data-npick")).join("")}</div>` : `<p class="note">離線地圖裡沒有「${esc(q)}」。可以換個字搜尋，或選下面的地點。</p>`;
   };
   // 地名／座標 → 地點
   const resolve = (q, name) => {
@@ -549,73 +673,129 @@
     return p ? { place: p } : null;
   };
 
-  const setDest = r => {
-    const p = r.place;
-    dest = p ? { n: p.n, lat: p.lat, lon: p.lon, k: p.k, ap: p.ap, x: p.x, y: p.y } : { n: r.n, lat: r.lat, lon: r.lon, k: r.k || "pin", x: gx(r.lon), y: gy(r.lat) };
-    riding = null; pickId = null; lastMode = ""; wcache.clear();
-    $("navpick").hidden = true; $("navgo").hidden = false;
-    document.body.classList.add("navon");
-    view.follow = true;
-    resize();
-    replan();
-    fitStart();
+  // ---------- 設定「從」「到」 ----------
+  const resetTrip = () => { atStart = false; riding = null; chosen = null; sel = null; started = false; plan = null; cards = null; lastMode = ""; wcache.clear(); };
+  const setField = (field, r) => {
+    if (field === "from") from = r === ME ? ME : pt(r); else dest = pt(r);
+    if (from !== ME && dest && same(from, dest)) { if (field === "from") dest = null; else from = ME; toast("出發地和目的地是同一個地方"); }
+    closePick(); closePop(); mapPick = null; hint(null);
+    resetTrip();
+    stage = dest ? "compare" : "browse";
+    document.body.classList.remove("navon");
+    sheetOpen = !!dest;
+    drawTop(); replan(); fitBoth();
   };
-  const fitStart = () => {
-    const o = here();
-    if (o && llD(o, dest) < 6000) {
-      const W = map.clientWidth || 320, H = map.clientHeight || 400;
-      view.x = (gx(o.lon) + dest.x) / 2; view.y = (gy(o.lat) + dest.y) / 2;
-      view.s = Math.max(0.05, Math.min(2.5, Math.min(W, H) * 0.7 / Math.max(80, Math.hypot(gx(o.lon) - dest.x, gy(o.lat) - dest.y))));
+  const swap = () => {
+    if (!dest) { openPick("to"); return; }
+    let nf;
+    if (from === ME) { const g = here(); if (!g) { toast("還沒拿到你的位置，沒辦法交換"); return; } nf = { n: "我剛剛的位置", lat: g.lat, lon: g.lon, k: "pin", x: gx(g.lon), y: gy(g.lat) }; }
+    else nf = from;
+    from = dest; dest = nf;
+    resetTrip(); stage = "compare"; sheetOpen = true; drawTop(); replan(); fitBoth();
+  };
+  const fitBoth = () => {
+    const o = origin() || here();
+    const W = map.clientWidth || 360, H = map.clientHeight || 500;
+    if (dest && o && llD(o, dest) < 30000) {
+      const ox = gx(o.lon), oy = gy(o.lat);
+      view.x = (ox + dest.x) / 2; view.y = (oy + dest.y) / 2;
+      view.s = Math.max(0.01, Math.min(2.5, Math.min(W, H) * 0.6 / Math.max(80, Math.hypot(ox - dest.x, oy - dest.y))));
       view.follow = false;
-    } else if (!o) { view.x = dest.x; view.y = dest.y; view.s = 1.2; view.follow = false; }
-    else { view.follow = true; view.s = Math.max(view.s, 0.8); if (!me) { view.x = gx(o.lon); view.y = gy(o.lat); } }
+    } else if (dest) { view.x = dest.x; view.y = dest.y; view.s = Math.max(view.s, 0.8); view.follow = false; }
     draw();
   };
+  // 瀏覽時的預設畫面：今天住的城市（還沒出發就是第一天）
+  const homeView = () => { const s = stayOf(tripDay()); if (s) { view.x = s.x; view.y = s.y; view.s = 0.35; view.follow = false; } };
 
-  // ---------- 計畫：走路、搭車、還是只能看方向 ----------
+  // ---------- 上方：「從／到」面板（導航中收成一行） ----------
+  const fromName = () => (from === ME ? "📍 我的位置" : from.n);
+  const drawTop = () => {
+    const el = $("nvtop");
+    el.classList.toggle("one", stage === "go");
+    if (stage === "go") {
+      el.innerHTML = `<button type="button" class="nvone" data-nedit aria-label="修改出發地或目的地"><span>${ICON[dest.k] || "📍"} <b>${esc(dest.n)}</b><small>・從${esc(from === ME ? "我的位置" : from.n)}</small></span><i aria-hidden="true">✎</i></button>`;
+      return;
+    }
+    el.innerHTML = `<div class="nvft">
+        <div class="nvrows">
+          <button type="button" class="nvf" data-nfield="from"><small>從</small><b>${esc(fromName())}</b></button>
+          <button type="button" class="nvf${dest ? "" : " empty"}" data-nfield="to"><small>到</small><b>${dest ? esc(dest.n) : "要去哪裡？"}</b></button>
+        </div>
+        <button type="button" class="nvswap" data-nswap aria-label="交換出發地和目的地">⇅</button>
+      </div>
+      ${dest ? `<div class="nvwhen">
+        <div class="seg"><button type="button" data-nwhen="now" class="${when ? "" : "on"}">現在出發</button><button type="button" data-nwhen="pick" class="${when ? "on" : ""}">選時間</button></div>
+        ${when ? `<div class="nvdt"><input type="date" id="nvdate" value="${when.date}" aria-label="出發日期"><input type="time" id="nvtime" value="${hm(when.min)}" aria-label="出發時間"></div>` : ""}
+      </div>` : ""}`;
+  };
+
+  // ---------- 計畫 ----------
   const replan = () => {
     lastPlan = Date.now();
-    if (!dest || !D) return;
-    const o = here();
-    if (!o) plan = { mode: "wait" };
-    else {
-      const sd = llD(o, dest);
-      if (riding && (llD(o, riding.b) < 400 || nowMin() > riding.arr + 20)) riding = null;
-      if (sd < 25) plan = { mode: "done" };
-      else if (riding) plan = { mode: "ride", x: riding };
-      else {
-        const w = walkRoute(o, dest), wmin = w ? w.len / WALK : sd * 1.3 / WALK;
-        // 存好的地圖沒有這一帶：有網路就當場下載附近的街道
-        const both = D.areas.some(a => inA(a, o) && inA(a, dest));
-        if (!w && ((!both && sd <= 4000) || !areaAt(o.lat, o.lon)) && ensureLive(o, dest)) plan = { mode: "fetch", sd };
-        else if (w && wmin <= 25) plan = { mode: "walk", w, wmin };
-        else {
-          const t = transitOpts(o, dest);
-          if (t.opts.length) {
-            const pick = t.opts.find(x => x.id === pickId) || t.opts.find(x => x.slack >= 2) || t.opts[0];
-            pickId = pick.id;
-            plan = { mode: "transit", t, pick, wa: walkRoute(o, pick.a), wb: walkRoute(pick.b, dest), w, wmin };
-          } else if (w) plan = { mode: "walk", w, wmin, far: true, t };
-          else plan = { mode: "arrow", t, sd };
-        }
-      }
+    if (!D) return;
+    if (stage === "browse") { drawBrowse(); checkArea(); draw(); return; }
+    if (!dest) { stage = "browse"; drawTop(); drawBrowse(); draw(); return; }
+    if (stage === "compare") { cards = computeCards(); drawCards(); draw(); return; }
+    plan = computePlan(); drawInfo(); draw();
+  };
+  // 比較卡片：走路、大眾運輸（2～3 個班次）
+  const computeCards = () => {
+    const o = origin();
+    if (!o) return { wait: true };
+    const c = clk(), sd = llD(o, dest);
+    if (sd < 25) return { here: true, sd };
+    const w = walkRoute(o, dest);
+    const both = D.areas.some(a => inA(a, o) && inA(a, dest));
+    const fetching = !w && ((!both && sd <= 4000) || !areaAt(o.lat, o.lon)) && ensureLive(o, dest);
+    const walk = w ? { min: w.len / WALK, len: w.len, w } : null;
+    const saved = transitOpts(o, dest, c), lv = liveFor(o, dest, c);
+    const t = lv.state === "ok" && lv.t.opts.length ? lv.t : saved;
+    const opts = t.opts.slice(0, 3).map(x => ({ ...x, start: x.dep - x.wa, total: x.eta - (x.dep - x.wa), cost: costOf(x.c) }));
+    let rec = null;
+    if (walk && walk.min <= 10) rec = "walk";
+    else if (opts.length) rec = opts.reduce((a, b) => (b.eta < a.eta ? b : a)).id;
+    else if (walk) rec = "walk";
+    const none = !walk && !opts.length && !fetching;
+    return { o, sd, c, walk, opts, t, live: t === lv.t, lvBusy: lv.state === "busy", fetching, rec, far: none && inSwiss(o) && sd > 5000, arrow: none && !(inSwiss(o) && sd > 5000) };
+  };
+  const pickCard = id => {
+    if (!cards) return;
+    if (id === "walk") chosen = { kind: "walk" };
+    else if (id === "far" || id === "arrow") chosen = { kind: id };
+    else { sel = cards.opts.find(x => x.id === id); if (!sel) return; chosen = { kind: "transit" }; }
+    stage = "go"; started = from === ME; lastMode = ""; riding = null;
+    document.body.classList.add("navon");
+    drawTop(); replan(); fitBoth();
+  };
+  // 導航中／預覽：照選好的方式算路線
+  const computePlan = () => {
+    const fixed = from !== ME, g = here();
+    if (!fixed && !g) return { mode: "wait" };
+    if (fixed && started && g && llD(g, from) <= 300) atStart = true; // 走到起點之後就一直跟著 GPS
+    const away = fixed && started && !atStart && g ? llD(g, from) : 0;
+    // 起點：預覽或還沒走到起點時用選的起點；開始導航後到了起點附近，就跟著 GPS
+    const src = fixed && (!started || !g || away) ? from : g;
+    const pos = started && g ? g : src;
+    const sd = llD(pos, dest), c = clk();
+    if (started && !away && sd < 25) return { mode: "done" };
+    if (riding && (llD(pos, riding.b) < 400 || c.min > riding.arr + 20)) riding = null;
+    if (riding) return { mode: "ride", x: riding };
+    const k = chosen?.kind;
+    if (k === "far") return { mode: "far", sd, src };
+    if (k === "transit" && sel) {
+      const wa = walkRoute(src, sel.a), wam = wa ? wa.len / WALK : llD(src, sel.a) * 1.3 / WALK;
+      const pick = { ...sel, wa: wam, slack: sel.dep - (c.min + wam) };
+      return { mode: "transit", pick, wa, wb: walkRoute(sel.b, dest), away, src, t: cards?.t || {} };
     }
-    drawInfo(); draw();
+    if (k === "walk") {
+      const w = walkRoute(src, dest);
+      if (w) return { mode: "walk", w, wmin: w.len / WALK, away, src };
+      if (ensureLive(src, dest)) return { mode: "fetch", sd };
+    }
+    return { mode: "arrow", sd, src };
   };
 
-  const legsHTML = (c, a, b, wa, wb) => {
-    const li = [];
-    li.push(`<li><i>🚶</i><span>走到 <b>${esc(a.n)}</b>（約 ${fmtM(wa)}）</span></li>`);
-    for (const l of c.l) {
-      if (l.w != null) { li.push(`<li><i>🚶</i><span>在站內／附近走到 ${esc(l.t)}${l.w ? `（約 ${l.w} 分鐘）` : ""}</span></li>`); continue; }
-      li.push(`<li><i>🚆</i><span><b>${esc(l.fd)}</b> 從 ${esc(l.f)}${l.fp ? ` <i class="pl">月台 ${esc(l.fp)}</i>` : ""} 搭 <b>${esc(l.k)}</b>${l.to ? `（往 ${esc(l.to)}）` : ""}<br><b>${esc(l.ta)}</b> 在 ${esc(l.t)} 下車${l.tp ? ` <i class="pl">月台 ${esc(l.tp)}</i>` : ""}</span></li>`);
-    }
-    li.push(`<li><i>🏁</i><span>下車後走到 <b>${esc(dest.n)}</b>（約 ${fmtM(wb)}）</span></li>`);
-    return `<ol class="navsteps">${li.join("")}</ol>`;
-  };
-  const ridesTxt = c => c.l.filter(l => l.w == null).map(l => l.k).join(" → ");
-  // ---------- 導航畫面：上方提示、下方摘要、拉開看詳細 ----------
-  let sheetOpen = false, lastMode = "", gpsErr = "";
+  // ---------- 下方資訊卡 ----------
   const SVG = p => `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="${p}"/></svg>`;
   const TURN = {
     "直走": SVG("M24 42V8M12 20 24 8l12 12"),
@@ -630,18 +810,86 @@
   const emo = e => `<span class="nbe">${e}</span>`;
   const stat = (v, u) => `<div class="nst"><b>${esc(v)}</b><small>${esc(u)}</small></div>`;
   const dParts = m => m < 1000 ? [String(Math.max(10, Math.round(m / 10) * 10)), "公尺"] : [(m / 1000).toFixed(1), "公里"];
+  const ridesTxt = c => c.l.filter(l => l.w == null).map(l => l.k).join(" → ");
+  const FOOT = `<p class="note">地圖資料 © OpenStreetMap 貢獻者・班次來自 SBB 時刻表。事先存好的班次不知道誤點或改月台，有網路時用 SBB App 確認。</p>`;
+  const sbbBtns = (o, d) => {
+    if (navigator.onLine === false) return `<p class="nvwarn">現在沒有網路：到有網路的地方用 SBB App 查，或請車站櫃台的人幫忙。</p>`;
+    const a = o && nearStop(o), b = d && nearStop(d);
+    const st = s => ({ value: s.id, type: "ID", label: s.n });
+    const web = a && b && a.id !== b.id ? `https://www.sbb.ch/en?stops=${encodeURIComponent(JSON.stringify([st(a), st(b)]))}` : "https://www.sbb.ch/en";
+    const app = /android/i.test(navigator.userAgent) ? "https://play.google.com/store/apps/details?id=ch.sbb.mobile.android.b2c" : "https://apps.apple.com/app/id294855237";
+    return `<div class="nvsbb"><a class="btn big" href="${app}" target="_blank" rel="noopener">📱 用 SBB App 查</a><a class="btn big ghost" href="${esc(web)}" target="_blank" rel="noopener">🌐 SBB 網站查班次${a && b && a.id !== b.id ? `<small>${esc(a.n)} → ${esc(b.n)}</small>` : ""}</a></div>`;
+  };
+  const sheet = (sum, more, open) => {
+    $("navsum").innerHTML = sum;
+    $("navinfo").innerHTML = more;
+    if (open != null) sheetOpen = open;
+    $("navsheet").classList.toggle("open", sheetOpen);
+  };
+  // 瀏覽地圖時
+  let navStat = "";
+  const drawBrowse = () => {
+    $("navban").innerHTML = "";
+    sheet(`<div class="nsrow nvb" data-nsheet><div class="nst wide"><b>🗺️ 地圖</b><small>點圖示看介紹・長按地圖可以選位置</small></div><button type="button" class="ngo" data-nfield="to">要去哪裡？</button></div>`,
+      `<p class="navst">${esc(navStat || "讀取離線地圖中…")}</p>
+       <p class="note">上面選「從」和「到」，會先比較走路和搭車要多久、多少錢，選好再開始導航。沒有網路也能用：街道地圖、走路路線和事先存好的班次都在手機裡。</p>${FOOT}`);
+  };
+  // 比較交通方式
+  const drawCards = () => {
+    $("navban").innerHTML = "";
+    const k = cards, c = clk();
+    const head = `<div class="nsrow nvch0"><div class="nst wide"><b>怎麼去 ${esc(dest.n)}</b><small>${when ? `${md(when.date)} ${hm(when.min)} 出發` : "現在出發"}・從${esc(from === ME ? "我的位置" : from.n)}</small></div><button type="button" class="nend nx" data-nclear aria-label="取消">✕</button></div>`;
+    let more = "";
+    if (k.wait) {
+      const date = tripDay(), list = [stayOf(date), ...todayPlaces(date)].filter((p, i, a) => p && a.indexOf(p) === i && !same(p, dest)).slice(0, 8);
+      more = `<div class="nvwait"><b>📡 正在找你的位置…</b><small>${esc(gpsErr || "到戶外比較快，GPS 不用網路")}</small></div>
+        <h4>或選你現在在哪：</h4><div class="navlist">${list.map(p => `<button type="button" class="navit" data-nfrom="${p.id}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b></span></button>`).join("")}</div>`;
+    } else if (k.here) more = `<div class="nvwait"><b>🎉 你已經在 ${esc(dest.n)} 附近了</b><small>看一下四周的招牌。</small></div>`;
+    else if (k.far) more = `<div class="nvfar"><b>🚆 太遠了，請搭車</b><small>直線 ${fmtD(k.sd)}，走路不適合，而且手機裡沒有存這段的班次。</small></div>${sbbBtns(k.o, dest)}`;
+    else {
+      const walkCard = k.walk ? `<button type="button" class="nvcard${k.rec === "walk" ? " rec" : ""}" data-ncard="walk">
+          <div class="nvct"><i>🚶</i><b>走路 ${fmtM(k.walk.min)}</b>${k.rec === "walk" ? `<em class="nvrec">推薦</em>` : ""}</div>
+          <div class="nvcd">${fmtD(k.walk.len)}・<span class="cost ok">免費</span>・約 ${hm(c.min + k.walk.min)} 到</div>
+          ${k.walk.min > 40 ? `<p class="nvwarn">走路很遠，建議搭車</p>` : ""}</button>`
+        : k.fetching ? `<div class="nvcard dim"><div class="nvct"><i>🚶</i><b>下載附近的街道中…</b></div><div class="nvcd">大約幾秒鐘，好了就會算出走路路線</div></div>` : "";
+      const tCards = k.opts.map(x => `<button type="button" class="nvcard${k.rec === x.id ? " rec" : ""}" data-ncard="${esc(x.id)}">
+          <div class="nvct"><i>🚆</i><b>${esc(x.c.d)} → ${hm(x.eta)}</b>${k.rec === x.id ? `<em class="nvrec">推薦</em>` : ""}</div>
+          <div class="nvcd">全程約 ${fmtM(x.total)}（含走路）・${x.c.c ? `轉 ${x.c.c} 次` : "直達"}</div>
+          <div class="nvcl">${esc(ridesTxt(x.c))}</div>
+          <div class="nvcc">${costHTML(x.cost) || `<span class="cost chk">價格請看 SBB App</span>`}</div>
+          <em class="nvslack${x.slack < 2 ? " hurry" : ""}">走到 ${esc(x.a.n)} 約 ${fmtM(x.wa)}，${x.slack < 2 ? "要快一點" : `${c.set ? "出發後" : "還有"} ${Math.round(x.slack)} 分鐘${c.set ? "內走到就來得及" : ""}`}</em>
+        </button>`).join("");
+      const src = k.opts.length ? `<p class="note">${k.live ? "🟢 即時時刻表（SBB）" : `📦 事先存好的班次（${k.t.est ? `沒有存 ${md(c.key)} 的，用 ${md(k.t.date)} 的時刻表估計` : md(k.t.date)}）`}${k.lvBusy ? "・正在查即時班次…" : ""}</p>` : k.lvBusy ? `<p class="note">正在查即時班次…</p>` : "";
+      const arrow = k.arrow ? `<div class="nvfar"><b>🧭 這裡沒有路線</b><small>${inSwiss(k.o) ? "附近沒有存街道地圖，也沒有存到班次。" : "目的地離你太遠，走路不適合。"}可以看直線方向走：</small></div><button type="button" class="btn big ghost" data-ncard="arrow">🧭 看方向（直線 ${fmtD(k.sd)}）</button>${inSwiss(k.o) ? sbbBtns(k.o, dest) : ""}` : "";
+      more = `${walkCard}${tCards}${src}${arrow}${!k.walk && !k.fetching && k.opts.length ? `<p class="note">走路沒有路線（太遠或沒有存街道地圖）。</p>` : ""}`;
+    }
+    sheet(head, `<div class="nvcards">${more}</div>${navigator.onLine !== false ? `<p class="navg"><a href="https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lon}" target="_blank" rel="noopener">有網路時也可以改用 Google 地圖 ↗</a></p>` : ""}${FOOT}`, true);
+  };
+  const legsHTML = (c, a, wa, wb) => {
+    const li = [];
+    li.push(`<li><i>🚶</i><span>走到 <b>${esc(a.n)}</b>（約 ${fmtM(wa)}）</span></li>`);
+    for (const l of c.l) {
+      if (l.w != null) { li.push(`<li><i>🚶</i><span>在站內／附近走到 ${esc(l.t)}${l.w ? `（約 ${l.w} 分鐘）` : ""}</span></li>`); continue; }
+      li.push(`<li><i>🚆</i><span><b>${esc(l.fd)}</b> 從 ${esc(l.f)}${l.fp ? ` <i class="pl">月台 ${esc(l.fp)}</i>` : ""} 搭 <b>${esc(l.k)}</b>${l.to ? `（往 ${esc(l.to)}）` : ""}<br><b>${esc(l.ta)}</b> 在 ${esc(l.t)} 下車${l.tp ? ` <i class="pl">月台 ${esc(l.tp)}</i>` : ""}</span></li>`);
+    }
+    li.push(`<li><i>🏁</i><span>下車後走到 <b>${esc(dest.n)}</b>（約 ${fmtM(wb)}）</span></li>`);
+    return `<ol class="navsteps">${li.join("")}</ol>`;
+  };
   const drawInfo = () => {
     if (!dest) return;
-    const o = here(), mode = plan?.mode || "wait", now = nowMin();
-    if (mode !== lastMode) { sheetOpen = ["transit", "wait", "arrow"].includes(mode); lastMode = mode; }
-    const gps = me ? `GPS ±${Math.round(me.acc)} 公尺` : manual ? `用你選的位置：${esc(manual.n)}` : gpsErr || "📡 定位中…";
+    const o = here(), mode = plan?.mode || "wait", c = clk(), now = c.min, pv = from !== ME && !started;
+    // 資訊卡預設收起（地圖才夠大）；「開始導航」「改從我的位置出發」放在收起時也看得到的地方
+    if (mode + pv !== lastMode) { sheetOpen = ["wait", "arrow", "far"].includes(mode); lastMode = mode + pv; }
+    const gps = o ? `GPS ±${Math.round(o.acc)} 公尺` : gpsErr || "📡 定位中…";
     let ban = "", sum = "", more = "";
+    const startBtn = pv ? `<p class="note">現在是路線預覽（從 ${esc(from.n)} 出發）。按「開始導航」之後會跟著你的 GPS 走。</p>` : "";
+    const awayBox = plan?.away ? `<div class="nvfar"><b>你現在不在起點附近</b><small>離 ${esc(from.n)} 還有 ${fmtD(plan.away)}。先走到起點，或直接從現在的位置出發。</small></div>` : "";
+    const extra = pv && ["walk", "transit", "arrow", "far"].includes(mode) ? `<div class="nsx"><button type="button" class="btn big" data-nstart>▶ 開始導航</button></div>`
+      : plan?.away ? `<div class="nsx"><button type="button" class="btn big ghost" data-nfromme>📍 改從我的位置出發</button></div>` : "";
     if (mode === "wait") {
-      const date = tripDay(), list = [stayOf(date), ...todayPlaces(date)].filter((p, i, a) => p && a.indexOf(p) === i).slice(0, 8);
       ban = banner(emo("📡"), "正在找你的位置", "到戶外比較快，GPS 不用網路");
-      sum = `<div class="nst wide"><b>等待定位</b><small>或在下面選你現在在哪</small></div>`;
-      more = `<p class="note">要允許網站使用定位。在室內或車站裡可能要等一下。</p>
-        <h4>選你現在在哪：</h4><div class="navlist">${list.map(p => `<button type="button" class="navit" data-nfrom="${p.id}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b></span></button>`).join("")}</div>`;
+      sum = `<div class="nst wide"><b>等待定位</b><small>要允許網站使用定位</small></div>`;
+      more = `<p class="note">在室內或車站裡可能要等一下。也可以按上面的「✎」改出發地。</p>`;
     } else if (mode === "fetch") {
       ban = banner(emo("⬇️"), "下載附近的街道中…", "這裡不在存好的離線地圖裡，用網路抓一下");
       sum = stat(...dParts(plan.sd)) + `<div class="nst wide"><b>請稍等</b><small>大約幾秒鐘</small></div>`;
@@ -651,71 +899,124 @@
       sum = stat(hm(now), "抵達") + stat("🎉", "玩得開心");
       more = `<p>${esc(dest.n)} 就在附近，看一下四周的招牌。</p>`;
     } else if (mode === "walk") {
-      const pr = progress(plan.w, o), min = pr.rem / WALK, t = pr.turn;
-      ban = pr.rem < 40 ? banner(TURN["到達"], "快到了", esc(dest.n))
+      const pos = started && o && !plan.away ? o : plan.src;
+      const pr = progress(plan.w, pos), min = pr.rem / WALK, t = pr.turn;
+      ban = pv ? banner(emo("👀"), "路線預覽", `🚶 走路 ${fmtM(plan.wmin)}・${fmtD(plan.w.len)}`)
+        : plan.away ? banner(emo("🚶"), `先到起點`, `${esc(from.n)}・離你 ${fmtD(plan.away)}`)
+        : pr.rem < 40 ? banner(TURN["到達"], "快到了", esc(dest.n))
         : t ? banner(TURN[t.dir] || TURN["直走"], fmtD(t.d), `${t.dir}${t.nm ? `，進入 ${esc(t.nm)}` : ""}`)
         : banner(TURN["直走"], fmtD(pr.rem), `沿著藍線走到 ${esc(dest.n)}`);
       sum = stat(hm(now + min), "抵達") + stat(String(Math.max(1, Math.round(min))), "分鐘") + stat(...dParts(pr.rem));
-      more = `${plan.far ? `<p class="note">走路比較遠，而且沒有存到這段的班次。${inSwiss(o) ? "有網路時可以用 SBB App 查公車。" : "可以考慮搭公車或計程車。"}</p>` : ""}
-        ${areaAt(o.lat, o.lon)?.live ? `<p class="note">這一帶的街道是剛剛用網路下載的，沒有存在手機裡。</p>` : ""}
+      more = `${startBtn}${awayBox}
+        ${plan.wmin > 40 ? `<p class="nvwarn">走路很遠，建議搭車。</p>` : ""}
+        ${areaAt(plan.src.lat, plan.src.lon)?.live ? `<p class="note">這一帶的街道是剛剛用網路下載的，沒有存在手機裡。</p>` : ""}
         ${dest.ap ? `<p class="note">⚠️ 這個地點的位置是大概的（城鎮中心），快到時看一下路標。</p>` : ""}
         <p class="note">🚶 走路速度用每分鐘約 75 公尺估算，帶著長輩小孩慢慢走也來得及。</p>`;
     } else if (mode === "transit") {
-      const { t, pick } = plan, l0 = pick.c.l.find(l => l.w == null) || {};
-      ban = banner(emo("🚆"), `${esc(pick.c.d)} 搭 ${esc(l0.k || "")}`, `${esc(pick.a.n)}${l0.fp ? `・月台 ${esc(l0.fp)}` : ""}・${pick.slack < 2 ? "要快一點！" : `還有 ${Math.round(pick.slack)} 分鐘`}`);
+      const { pick } = plan, l0 = pick.c.l.find(l => l.w == null) || {};
+      ban = pv ? banner(emo("👀"), "路線預覽", `🚆 ${esc(pick.c.d)} 搭 ${esc(l0.k || "")}・${hm(pick.eta)} 到`)
+        : plan.away ? banner(emo("🚶"), `先到起點`, `${esc(from.n)}・離你 ${fmtD(plan.away)}`)
+        : banner(emo("🚆"), `${esc(pick.c.d)} 搭 ${esc(l0.k || "")}`, `${esc(pick.a.n)}${l0.fp ? `・月台 ${esc(l0.fp)}` : ""}・${pick.slack < 2 ? "要快一點！" : `還有 ${Math.round(pick.slack)} 分鐘`}`);
       sum = stat(hm(pick.eta), "抵達") + stat(String(Math.max(1, Math.round(pick.eta - now))), "分鐘") + (pick.c.c ? stat(String(pick.c.c), "次轉車") : stat("直達", "不用轉車"));
-      more = `<p class="note">${t.est ? `今天沒有存到這段班次，用 ${md(t.date)} 的時刻表估計，可能不同` : `${md(t.date)} 的班次`}${plan.w ? `・全程走路要 ${fmtM(plan.wmin)}` : ""}</p>
-        <div class="navopts">${t.opts.map(x => `<button type="button" class="navopt ${x.id === pick.id ? "on" : ""}" data-nopt="${esc(x.id)}">
-          <b>${x.c.d} → ${hm(x.eta)} 到</b>
-          <small>${esc(ridesTxt(x.c))}${x.c.c ? `・轉 ${x.c.c} 次` : "・直達"}</small>
-          <em class="${x.slack < 2 ? "hurry" : ""}">${x.slack < 2 ? "要快一點" : `走到車站約 ${fmtM(x.wa)}，還有 ${Math.round(x.slack)} 分鐘`}</em>
-        </button>`).join("")}</div>
-        ${legsHTML(pick.c, pick.a, pick.b, pick.wa, pick.wb)}
-        <button type="button" class="btn big" data-nride>🚆 我上車了</button>
+      more = `${startBtn}${awayBox}
+        <div class="nvcc">${costHTML(pick.cost) || ""}</div>
+        <p class="note">${plan.t.live ? "🟢 即時時刻表（SBB）" : plan.t.est ? `沒有存 ${md(c.key)} 的班次，用 ${md(plan.t.date)} 的時刻表估計，可能不同` : `${md(plan.t.date || c.key)} 的班次（事先存好的）`}</p>
+        ${legsHTML(pick.c, pick.a, pick.wa, pick.wb)}
+        ${pv ? "" : `<button type="button" class="btn big" data-nride>🚆 我上車了</button>`}
         <p class="note">地圖上的藍線是走到 ${esc(pick.a.n)} 的路，紫色虛線是搭車。</p>`;
     } else if (mode === "ride") {
       const x = plan.x, legs = x.c.l.filter(l => l.w == null);
       const i = Math.max(0, legs.findIndex(l => toMin(l.ta) >= now)), nx = legs[i] || legs[legs.length - 1], nn = legs[i + 1];
       ban = banner(emo("🚆"), `${esc(nx.ta)} ${esc(nx.t)} 下車`, nn ? `轉 ${esc(nn.k)}${nn.fp ? `・月台 ${esc(nn.fp)}` : ""}・${esc(nn.fd)} 開` : `下車後走約 ${fmtM(x.wb)} 到目的地`);
       sum = stat(hm(x.eta), "抵達") + stat(String(Math.max(0, Math.round(x.eta - now))), "分鐘") + stat(...dParts(o ? llD(o, dest) : 0));
-      more = `${legsHTML(x.c, x.a, x.b, x.wa, x.wb)}
+      more = `${legsHTML(x.c, x.a, x.wa, x.wb)}
         <button type="button" class="btn big" data-nleave>我下車了</button>
         <p class="note">靠近 ${esc(x.b.n)} 時會自動換成走路路線。</p>`;
+    } else if (mode === "far") {
+      ban = banner(emo("🚆"), "太遠了，請搭車", `直線 ${fmtD(plan.sd)}`);
+      sum = stat(...dParts(plan.sd)) + `<div class="nst wide"><b>請搭車</b><small>手機裡沒有存這段班次</small></div>`;
+      more = `<p class="note">走路不適合，手機裡也沒有存從這附近到目的地的班次。</p>${sbbBtns(plan.src, dest)}<a class="btn ghost" href="#days">看今天的行程和車票卡</a>`;
     } else if (mode === "arrow") {
       ban = banner(`<svg class="nbarrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 40 42 24 33 8 42Z"/></svg>`, `直線 ${fmtD(plan.sd)}`, heading != null ? "手機朝前，跟著箭頭走" : "北方朝上・按 🧭 打開指南針");
       sum = stat(...dParts(plan.sd)) + `<div class="nst wide"><b>看方向走</b><small>這裡沒有路線</small></div>`;
-      more = `<p class="note">${plan.t?.late ? "今天存好的班次都已經開走了。" : "沒有存到從這附近到目的地的班次。"}
-        ${inSwiss(o) ? `${areaAt(o.lat, o.lon) ? "" : "你現在的位置也沒有存街道地圖（例如在火車上）。"}有網路時可以用 SBB App 查，或叫計程車。` : "目的地離你太遠，走路不適合，箭頭指的是直線方向。"}</p>
-        <a class="btn ghost" href="#days">看今天的行程和車票卡</a>`;
+      more = `<p class="note">${inSwiss(plan.src) ? "附近沒有存街道地圖，也沒有存到班次。有網路時可以用 SBB App 查，或叫計程車。" : "目的地離你太遠，走路不適合，箭頭指的是直線方向。"}</p>`;
     }
     $("navban").innerHTML = ban;
-    $("navsum").innerHTML = `<div class="nsrow" data-nsheet>${sum}<button type="button" class="nend" data-nend>結束</button></div><p class="nto">前往 <b>${esc(dest.n)}</b>・${gps}</p>`;
-    $("navinfo").innerHTML = `<div class="navcard">${more}</div>
-      ${navigator.onLine !== false ? `<p class="navg"><a href="https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lon}" target="_blank" rel="noopener">有網路時也可以改用 Google 地圖 ↗</a></p>` : ""}
-      <p class="note">地圖資料 © OpenStreetMap 貢獻者・班次來自 SBB 時刻表，是事先存好的；誤點或改月台要有網路時用 SBB App 確認。</p>`;
-    $("navsheet").classList.toggle("open", sheetOpen);
+    sheet(`<div class="nsrow" data-nsheet>${sum}<button type="button" class="nend" data-nend>結束</button></div>${extra}<p class="nto">前往 <b>${esc(dest.n)}</b>・${gps}</p>`,
+      `<div class="navcard">${more}</div>${navigator.onLine !== false ? `<p class="navg"><a href="https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lon}" target="_blank" rel="noopener">有網路時也可以改用 Google 地圖 ↗</a></p>` : ""}${FOOT}`);
     updArrow();
   };
   const bearing = (o, d) => Math.atan2(gx(d.lon) - gx(o.lon), gy(d.lat) - gy(o.lat)) / RAD;
   const updArrow = () => {
-    const el = document.querySelector("#navban .nbarrow"), o = here();
+    const el = document.querySelector("#navban .nbarrow"), o = here() || origin();
     if (!el || !o || !dest) return;
     const b = bearing(o, dest), rel = heading != null ? b - heading : b;
     el.style.transform = `rotate(${rel}deg)`;
   };
+  // 結束：回到看地圖，「從」回到我的位置
   const endNav = () => {
-    dest = null; plan = null; riding = null; lastMode = "";
+    from = ME; dest = null; stage = "browse"; resetTrip();
     document.body.classList.remove("navon");
-    drawPick();
-    scrollTo(0, 0);
+    sheetOpen = false; closePop();
+    drawTop(); replan();
+  };
+
+  // ---------- 小提示（地圖上方一行） ----------
+  const hint = (txt, btn) => {
+    const el = $("nvhint");
+    if (!txt) { el.hidden = true; el.innerHTML = ""; return; }
+    el.hidden = false; el.innerHTML = `<span>${esc(txt)}</span>${btn || ""}`;
+  };
+  // 拖到沒有存離線地圖的地方：有網路就下載附近街道，沒網路就提示
+  let areaT = 0;
+  const checkArea = () => {
+    if (!D || stage !== "browse" || mapPick) return;
+    const W = map.clientWidth, H = map.clientHeight; if (!W) return;
+    const [x, y] = toW(W / 2, H / 2), c = wll(x, y);
+    if (live.busy) { hint("下載這附近的街道中…"); return; }
+    if (view.s < 0.2 || areaAt(c.lat, c.lon)) { hint(null); return; }
+    if (navigator.onLine === false) { hint("這裡沒有存離線地圖，有網路時會自動下載"); return; }
+    hint(ensureLive(c) ? "下載這附近的街道中…" : null);
+  };
+  const laterArea = () => { clearTimeout(areaT); areaT = setTimeout(checkArea, 800); };
+
+  // ---------- 地圖上的小卡片（點圖示、長按） ----------
+  const POPK = { stay: "住宿", station: "車站", item: "今天的行程", town: "城鎮", do: "推薦做", eat: "推薦吃", buy: "伴手禮", dine: "餐廳", pin: "地圖上選的位置" };
+  const popHTML = p => {
+    const b = blurb(p), g = here();
+    return `<div class="npcard" role="dialog" aria-label="${esc(p.n)}">
+      <button type="button" class="npx" data-npclose aria-label="關閉">✕</button>
+      <b class="npt">${ICON[p.k] || "📍"} ${esc(p.n)}</b>
+      <small class="npk">${esc(POPK[p.k] || KIND[p.k] || "")}${g ? `・離你 ${fmtD(llD(g, p))}` : ""}</small>
+      ${b ? `<p class="npb">${esc(b.length > 90 ? b.slice(0, 88) + "…" : b)}</p>` : ""}
+      <div class="npbtns"><button type="button" class="btn ghost" data-npfrom>從這裡出發</button><button type="button" class="btn" data-npto>到這裡去</button></div>
+    </div>`;
+  };
+  const openPop = p => { pop = { p, key: `${p.id || ""}|${p.lat}|${p.lon}` }; $("navpop").dataset.k = ""; drawPop(); };
+  const closePop = () => { pop = null; map?.classList.remove("popon"); const el = $("navpop"); if (el) { el.hidden = true; el.innerHTML = ""; el.dataset.k = ""; } };
+  const drawPop = () => {
+    const el = $("navpop"); if (!el) return;
+    map.classList.toggle("popon", !!pop);
+    if (!pop) { el.hidden = true; return; }
+    const W = map.clientWidth, H = map.clientHeight, [x, y] = toS(gx(pop.p.lon), gy(pop.p.lat), W, H);
+    if (x < -10 || y < -10 || x > W + 10 || y > H + 10) { el.hidden = true; return; }
+    el.hidden = false;
+    if (el.dataset.k !== pop.key) { el.innerHTML = popHTML(pop.p); el.dataset.k = pop.key; }
+    // 卡片不要超出畫面左右（字體放大時卡片比較寬）
+    const half = (el.firstElementChild?.getBoundingClientRect().width || 300) / 2 + 6;
+    el.style.left = Math.min(Math.max(x, half), W - half) + "px"; el.style.top = y + "px";
+    // 卡片放在圖示上面；上面放不下就放下面；兩邊都放不下就把地圖往下移一點
+    const ch = el.firstElementChild?.getBoundingClientRect().height || 220;
+    if (!pop.fit) { pop.fit = true; if (y - ch - 24 < 0 && y + ch + 24 > H && H > ch + 60) { panBy(0, ch + 30 - y); return; } }
+    el.classList.toggle("below", y - ch - 24 < 0 && y + ch + 24 <= H);
   };
 
   // ---------- 地圖 ----------
-  let raf = 0;
+  let raf = 0, hits = [];
   const draw = () => { if (!raf) raf = requestAnimationFrame(render); };
   const PAL = {
-    light: { bg: "#efe9df", water: "#a9cfe0", cas: "#cbbfae", major: "#f6d08d", minor: "#ffffff", ped: "#f1e6f3", foot: "#b0806b", rail: "#777", air: "#555", text: "#2f3a44", halo: "rgba(255,255,255,.92)", route: "#1f6fe0", stop: "#17324d", dest: "#d23a2c" },
-    dark: { bg: "#18222d", water: "#1f4057", cas: "#0d141b", major: "#7a6236", minor: "#3c4a59", ped: "#4a3d55", foot: "#9a7a68", rail: "#8a8f96", air: "#a0a0a0", text: "#e3e9ee", halo: "rgba(10,16,22,.9)", route: "#5aa2ff", stop: "#9cc3ea", dest: "#ff7a68" }
+    light: { bg: "#efe9df", water: "#a9cfe0", cas: "#cbbfae", major: "#f6d08d", minor: "#ffffff", ped: "#f1e6f3", foot: "#b0806b", rail: "#777", air: "#555", text: "#2f3a44", halo: "rgba(255,255,255,.92)", route: "#1f6fe0", stop: "#17324d", dest: "#d23a2c", mk: "#ffffff" },
+    dark: { bg: "#18222d", water: "#1f4057", cas: "#0d141b", major: "#7a6236", minor: "#3c4a59", ped: "#4a3d55", foot: "#9a7a68", rail: "#8a8f96", air: "#a0a0a0", text: "#e3e9ee", halo: "rgba(10,16,22,.9)", route: "#5aa2ff", stop: "#9cc3ea", dest: "#ff7a68", mk: "#22303e" }
   };
   const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
   const RW = [9, 7, 5.5, 5, 1.6, 1.6]; // 各類道路寬度（公尺）
@@ -730,11 +1031,12 @@
   const toW = (sx, sy) => { const W = map.clientWidth, H = map.clientHeight, c = Math.cos(view.rot), s = Math.sin(view.rot), rx = (sx - W / 2) / view.s, ry = -(sy - H / 2) / view.s; return [view.x + rx * c + ry * s, view.y - rx * s + ry * c]; };
   const render = () => {
     raf = 0;
-    if (!D || $("navgo").hidden) return;
+    if (!D || location.hash !== "#nav") return;
     const ctx = cv.getContext("2d"), dpr = devicePixelRatio || 1, W = cv.width / dpr, H = cv.height / dpr;
     if (!W || !H) return;
     const P = isDark() ? PAL.dark : PAL.light, s = view.s;
-    if (view.follow && me) { view.x = gx(me.lon); view.y = gy(me.lat); }
+    const g = here();
+    if (view.follow && g) { view.x = gx(g.lon); view.y = gy(g.lat); }
     view.rot = view.headUp && heading != null ? heading * RAD : 0;
     const c = Math.cos(view.rot), sn = Math.sin(view.rot);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
@@ -781,15 +1083,36 @@
     // 路線
     const line = (pts, color, w, dash) => { if (!pts || pts.length < 2) return; ctx.beginPath(); pts.forEach(([x, y], i) => { const [a, b] = S2(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.setLineDash(dash || []); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]); };
     const route = pts => { line(pts, P.halo, 9); line(pts, P.route, 5.5); };
-    const o = here();
-    if (plan?.mode === "walk") route(plan.w.pts);
-    if (plan?.mode === "transit") {
-      const { pick, wa, wb } = plan;
-      if (wa) route(wa.pts); else if (o) line([[gx(o.lon), gy(o.lat)], [pick.a.x, pick.a.y]], P.route, 3, [6, 6]);
-      line([[pick.a.x, pick.a.y], [pick.b.x, pick.b.y]], "#8b5cf6", 4, [10, 8]);
-      if (wb) { line(wb.pts, P.halo, 7); line(wb.pts, P.route, 3.5, [2, 6]); }
+    if (stage === "compare" && cards?.walk) { line(cards.walk.w.pts, P.halo, 7); line(cards.walk.w.pts, P.route, 3.5, [8, 6]); }
+    if (stage === "go") {
+      if (plan?.mode === "walk") route(plan.w.pts);
+      if (plan?.mode === "transit") {
+        const { pick, wa, wb } = plan, sp = plan.src;
+        if (wa) route(wa.pts); else if (sp) line([[gx(sp.lon), gy(sp.lat)], [pick.a.x, pick.a.y]], P.route, 3, [6, 6]);
+        line([[pick.a.x, pick.a.y], [pick.b.x, pick.b.y]], "#8b5cf6", 4, [10, 8]);
+        if (wb) { line(wb.pts, P.halo, 7); line(wb.pts, P.route, 3.5, [2, 6]); }
+      }
+      const o = here() || plan?.src;
+      if (["ride", "arrow", "far"].includes(plan?.mode) && o) line([[gx(o.lon), gy(o.lat)], [dest.x, dest.y]], P.route, 3, [6, 8]);
+      if (plan?.away && g) line([[gx(g.lon), gy(g.lat)], [from.x, from.y]], "#888", 3, [4, 6]);
     }
-    if (plan?.mode === "ride" || plan?.mode === "arrow") { if (o) line([[gx(o.lon), gy(o.lat)], [dest.x, dest.y]], P.route, 3, [6, 8]); }
+    // 圖示：今天的地點一直顯示，其他放大才顯示；點選判斷用這份清單
+    hits = [];
+    const date = tripDay(), today = new Set([stayOf(date), ...todayPlaces(date)].filter(Boolean));
+    for (const p of D.places) if (!today.has(p) && p.days.includes(date) && p.k !== "station" && p.k !== "town") today.add(p);
+    const mk = (p, x, y, r, big) => {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = P.mk; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = p.k === "stay" ? P.dest : P.stop; ctx.stroke();
+      ctx.font = `${Math.round(r * 1.15)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = P.text; ctx.fillText(ICON[p.k] || "📍", x, y + 1);
+      if (big && s >= 0.3 && free(x, y + r + 10, ctx.measureText(p.n).width + 8, 16)) text(p.n.length > 16 ? p.n.slice(0, 15) + "…" : p.n, x, y + r + 10, 12, P.text, true);
+    };
+    for (const p of D.places) {
+      if (p.k === "station") continue;
+      const isT = today.has(p);
+      if (!isT && s < 0.5) continue;
+      const [x, y] = S2(p.x, p.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      const r = isT ? 13 : 9;
+      mk(p, x, y, r, isT); hits.push({ x, y, r: r + 10, p });
+    }
     // 車站
     if (s >= 0.08) {
       for (const st of Object.values(D.stops)) {
@@ -797,7 +1120,15 @@
         ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fillStyle = P.stop; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = P.halo; ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
         if (s >= 0.35 && free(x, y - 15, ctx.measureText(st.n).width + 8, 16)) text(st.n, x, y - 15, 12, P.stop, true);
+        hits.push({ x, y, r: 16, p: { id: "s" + st.id, n: st.n, lat: st.lat, lon: st.lon, k: "station" } });
       }
+    }
+    // 起點（不是我的位置時）
+    if (from !== ME) {
+      const [x, y] = S2(from.x, from.y);
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = "#2e8b57"; ctx.fill();
+      text("起點", x, y - 20, 13, "#2e8b57", true);
     }
     // 目的地
     if (dest) {
@@ -806,20 +1137,23 @@
       ctx.beginPath(); ctx.arc(x, y - 23, 4.5, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
       text(dest.n, x, y - 46, 14, P.dest, true);
     }
+    // 長按選的點
+    if (pop && pop.p.k === "pin") { const [x, y] = S2(gx(pop.p.lon), gy(pop.p.lat)); ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = P.dest; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke(); }
     // 我
-    if (o) {
-      const [x, y] = S2(gx(o.lon), gy(o.lat));
-      if (me && o === me) { ctx.beginPath(); ctx.arc(x, y, Math.max(10, me.acc * s), 0, 7); ctx.fillStyle = "rgba(31,111,224,.13)"; ctx.fill(); }
-      if (heading != null && o === me) {
+    if (g) {
+      const [x, y] = S2(gx(g.lon), gy(g.lat));
+      ctx.beginPath(); ctx.arc(x, y, Math.max(10, g.acc * s), 0, 7); ctx.fillStyle = "rgba(31,111,224,.13)"; ctx.fill();
+      if (heading != null) {
         const a = heading * RAD - view.rot - Math.PI / 2;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 34, a - 0.45, a + 0.45); ctx.closePath();
-        const g = ctx.createRadialGradient(x, y, 4, x, y, 34); g.addColorStop(0, "rgba(31,111,224,.55)"); g.addColorStop(1, "rgba(31,111,224,0)"); ctx.fillStyle = g; ctx.fill();
+        const gr = ctx.createRadialGradient(x, y, 4, x, y, 34); gr.addColorStop(0, "rgba(31,111,224,.55)"); gr.addColorStop(1, "rgba(31,111,224,0)"); ctx.fillStyle = gr; ctx.fill();
       }
       ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
-      ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 7); ctx.fillStyle = o === me ? "#1f6fe0" : "#888"; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 7); ctx.fillStyle = "#1f6fe0"; ctx.fill();
     }
     // 北方
-    if (view.rot) { ctx.save(); ctx.translate(28, 28); ctx.rotate(-view.rot); ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 8); ctx.lineTo(0, 3); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fillStyle = "#d23a2c"; ctx.fill(); ctx.restore(); text("北", 28, 50, 12, P.text, true); }
+    if (view.rot) { ctx.save(); ctx.translate(28, H - 120); ctx.rotate(-view.rot); ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 8); ctx.lineTo(0, 3); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fillStyle = "#d23a2c"; ctx.fill(); ctx.restore(); text("北", 28, H - 98, 12, P.text, true); }
+    drawPop();
   };
   const resize = () => {
     const dpr = devicePixelRatio || 1, w = map.clientWidth, h = map.clientHeight;
@@ -828,21 +1162,40 @@
   };
   if (window.ResizeObserver) new ResizeObserver(resize).observe(map); else addEventListener("resize", resize);
 
-  // ---------- 手勢：拖曳、雙指縮放、滾輪 ----------
-  const ptr = new Map(); let pinch = null;
+  // ---------- 手勢：拖曳、雙指縮放、滾輪、點一下、長按 ----------
+  const ptr = new Map(); let pinch = null, press = null;
   const zoomAt = (f, sx, sy) => {
     const before = toW(sx, sy);
-    view.s = Math.max(0.02, Math.min(8, view.s * f));
+    view.s = Math.max(0.01, Math.min(8, view.s * f));
     const after = toW(sx, sy);
     view.x += before[0] - after[0]; view.y += before[1] - after[1];
-    draw();
+    draw(); laterArea();
   };
   const panBy = (dx, dy) => { const c = Math.cos(view.rot), s = Math.sin(view.rot), rx = dx / view.s, ry = -dy / view.s; view.x -= rx * c + ry * s; view.y -= -rx * s + ry * c; view.follow = false; draw(); };
-  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]); if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s }; } });
+  const tapAt = (sx, sy) => {
+    if (mapPick) { const [x, y] = toW(sx, sy), c = wll(x, y); const f = mapPick; mapPick = null; hint(null); setField(f, { n: "地圖上選的位置", lat: c.lat, lon: c.lon, k: "pin" }); return; }
+    let best = null, bd = Infinity;
+    for (const h of hits) { const d = Math.hypot(h.x - sx, h.y - sy); if (d < Math.max(24, h.r) && d < bd) { bd = d; best = h; } }
+    if (best) openPop(best.p); else if (pop) closePop();
+  };
+  const longAt = (sx, sy) => {
+    const [x, y] = toW(sx, sy), c = wll(x, y);
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
+    openPop({ id: "", n: "地圖上選的位置", lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), k: "pin" }); draw();
+  };
+  cv.addEventListener("pointerdown", e => {
+    cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (ptr.size === 1) {
+      press = { x: e.offsetX, y: e.offsetY, t: Date.now(), moved: false, long: false };
+      press.timer = setTimeout(() => { if (press && !press.moved && ptr.size === 1) { press.long = true; longAt(press.x, press.y); } }, 500);
+    } else { if (press) clearTimeout(press.timer); press = null; }
+    if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s }; }
+  });
   cv.addEventListener("pointermove", e => {
     const old = ptr.get(e.pointerId); if (!old) return;
     const now = [e.offsetX, e.offsetY]; ptr.set(e.pointerId, now);
-    if (ptr.size === 1) panBy(now[0] - old[0], now[1] - old[1]);
+    if (press && Math.hypot(now[0] - press.x, now[1] - press.y) > 8) { press.moved = true; clearTimeout(press.timer); }
+    if (ptr.size === 1 && (!press || press.moved)) panBy(now[0] - old[0], now[1] - old[1]);
     else if (ptr.size === 2 && pinch) {
       const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
@@ -850,8 +1203,18 @@
       zoomAt((pinch.s * d / pinch.d) / view.s, mx, my);
     }
   });
-  const up = e => { ptr.delete(e.pointerId); if (ptr.size < 2) pinch = null; };
+  const up = e => {
+    const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); if (ptr.size < 2) pinch = null;
+    if (!had) return;
+    if (press) {
+      clearTimeout(press.timer);
+      if (e.type === "pointerup" && !press.moved && !press.long && Date.now() - press.t < 400) tapAt(press.x, press.y);
+      else if (press.moved) laterArea();
+      press = null;
+    }
+  };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("contextmenu", e => e.preventDefault()); // 長按不要跳出選單
   cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
   cv.addEventListener("dblclick", e => zoomAt(2, e.offsetX, e.offsetY));
 
@@ -860,16 +1223,18 @@
   const onPos = p => {
     const first = !me;
     me = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy || 50 };
-    if (!dest) { if (first && D && !$("navpick").hidden) drawPick($("navq")?.value || ""); return; }
-    if (first) { replan(); fitStart(); return; }
+    if (pickField && first) drawPickList($("nvq")?.value || "");
+    if (stage === "browse") { draw(); return; }
+    if (stage === "compare") { if (from === ME && (first || !cards || cards.wait)) { replan(); if (first) fitBoth(); } else draw(); return; }
+    if (first) { replan(); fitBoth(); return; }
     const r = plan?.mode === "walk" ? plan.w : plan?.mode === "transit" ? plan.wa : null;
-    const off = r ? progress(r, me).off : 0;
-    if ((r && off > Math.max(40, me.acc) && Date.now() - lastPlan > 4000) || Date.now() - lastPlan > 20000 || plan?.mode === "wait" || plan?.mode === "ride") replan();
+    const off = r && started ? progress(r, me).off : 0;
+    if ((r && off > Math.max(40, me.acc) && Date.now() - lastPlan > 4000) || Date.now() - lastPlan > 20000 || plan?.mode === "wait" || plan?.mode === "ride" || plan?.away) replan();
     else { drawInfo(); draw(); }
   };
   const startGPS = () => {
     if (watch != null || !navigator.geolocation) return;
-    watch = navigator.geolocation.watchPosition(onPos, err => { if (err.code === 1) { gpsErr = "沒有定位權限：請在手機設定允許網站使用位置"; drawInfo(); } }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+    watch = navigator.geolocation.watchPosition(onPos, err => { if (err.code === 1) { gpsErr = "沒有定位權限：請在手機設定允許網站使用位置"; if (stage !== "browse") replan(); } }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   };
   const stopGPS = () => { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; };
   let compOn = false, gotHead = false;
@@ -896,19 +1261,43 @@
   const stopCompass = () => { removeEventListener("deviceorientationabsolute", onOri); removeEventListener("deviceorientation", onOri); compOn = false; };
 
   // ---------- 按鈕 ----------
-  body.addEventListener("input", e => { if (e.target.id === "navq") search(e.target.value); });
+  body.addEventListener("input", e => { if (e.target.id === "nvq") search(e.target.value); });
+  body.addEventListener("change", e => {
+    if (e.target.id === "nvdate" || e.target.id === "nvtime") {
+      const d = $("nvdate")?.value, t = $("nvtime")?.value;
+      if (d && /^\d\d:\d\d$/.test(t || "")) { when = { date: d, min: toMin(t) }; resetTrip(); stage = "compare"; replan(); }
+    }
+  });
   body.addEventListener("click", async e => {
     const t = e.target.closest("button, [data-nsheet]"); if (!t) return;
     const ds = t.dataset;
-    if (ds.np) { const p = D.places.find(x => x.id === ds.np); if (p) setDest({ place: p }); }
-    else if (ds.ndemo != null) setDest(DEMOS[+ds.ndemo] || DEMOS[0]);
+    if (ds.nfield) openPick(ds.nfield);
+    else if (ds.npback != null) closePick();
+    else if (ds.npme != null) setField("from", ME);
+    else if (ds.npmap != null) { const f = pickField; closePick(); mapPick = f; closePop(); hint(`在地圖上點一下要${f === "from" ? "出發" : "去"}的地方`, `<button type="button" class="nvhx" data-npmapx>取消</button>`); }
+    else if (ds.npmapx != null) { mapPick = null; hint(null); }
+    else if (ds.npick) { const p = D.places.find(x => x.id === ds.npick); if (p) setField(pickField || "to", { place: p }); }
+    else if (ds.ndemo != null) setField("to", DEMOS[+ds.ndemo] || DEMOS[0]);
+    else if (ds.nswap != null) swap();
+    else if (ds.nwhen) {
+      if (ds.nwhen === "now") when = null;
+      else if (!when) { const c = clockFor(origin() || here(), dest); const d0 = c.key >= T.start && c.key <= T.end ? c.key : tripDay(); when = { date: d0, min: Math.ceil(c.min / 5) * 5 % 1440 }; }
+      resetTrip(); stage = "compare"; drawTop(); replan();
+    }
+    else if (ds.ncard) pickCard(ds.ncard);
+    else if (ds.nclear != null) endNav();
+    else if (ds.nedit != null) { stage = "compare"; resetTrip(); document.body.classList.remove("navon"); drawTop(); replan(); }
+    else if (ds.nstart != null) { started = true; lastMode = ""; replan(); if (here()) { view.follow = true; view.s = Math.max(view.s, 1.2); draw(); } }
+    else if (ds.nfromme != null) { from = ME; started = true; lastMode = ""; drawTop(); replan(); }
     else if (ds.nend != null) endNav();
     else if (ds.nsheet != null) { sheetOpen = !sheetOpen; $("navsheet").classList.toggle("open", sheetOpen); }
-    else if (ds.nfrom) { const p = D.places.find(x => x.id === ds.nfrom); manual = p ? { lat: p.lat, lon: p.lon, n: p.n } : null; replan(); fitStart(); }
-    else if (ds.nopt) { pickId = ds.nopt; replan(); }
+    else if (ds.nfrom) { const p = D.places.find(x => x.id === ds.nfrom); if (p) setField("from", { place: p }); }
     else if (ds.nride != null && plan?.mode === "transit") { riding = plan.pick; replan(); toast("祝一路順風！快到站時記得準備下車"); }
     else if (ds.nleave != null) { riding = null; replan(); }
-    else if (ds.nme != null) { if (!here()) { toast("還沒拿到你的位置"); return; } view.follow = true; if (view.s < 0.6) view.s = 1.4; if (!me && manual) { view.x = gx(manual.lon); view.y = gy(manual.lat); } draw(); }
+    else if (ds.npclose != null) closePop();
+    else if (ds.npfrom != null && pop) setField("from", pop.p);
+    else if (ds.npto != null && pop) setField("to", pop.p);
+    else if (ds.nme != null) { const g = here(); if (!g) { toast(gpsErr || "還沒拿到你的位置"); return; } view.follow = true; if (view.s < 0.6) view.s = 1.4; view.x = gx(g.lon); view.y = gy(g.lat); draw(); }
     else if (ds.ncomp != null) {
       if (!(await startCompass(true))) return;
       view.headUp = !view.headUp; t.classList.toggle("on", view.headUp);
@@ -920,23 +1309,33 @@
 
   // ---------- 給其他頁面用：NAV.go("地名或 緯度,經度") ----------
   // gurl：導航資料還沒讀好時被接手的 Google 地圖連結；收錄不到時給一個按鈕改開 Google
+  const name4 = q => /^-?\d{1,2}\.\d+\s*,/.test(q) ? "這個地點" : q;
   const gBtn = (q, gurl) => gurl && navigator.onLine !== false
     ? `<p class="note">離線地圖裡沒有「${esc(name4(q))}」。</p><a class="btn" href="${esc(gurl)}" target="_blank" rel="noopener">改用 Google 地圖開</a>` : "";
-  const name4 = q => /^-?\d{1,2}\.\d+\s*,/.test(q) ? "這個地點" : q;
   const go = async (q, name, gurl) => {
     document.querySelectorAll(".sheet").forEach(s => { s.hidden = true; });
     if (location.hash !== "#nav") location.hash = "#nav";
-    try { await load(); } catch { $("navpick").hidden = false; $("navgo").hidden = true; $("navpick").innerHTML = gBtn(name || q, gurl); return; }
+    try { await load(); } catch { $("nvpick").hidden = false; $("nvpick").innerHTML = `<div class="nvph"><button type="button" class="nvback" data-npback>‹ 返回</button><b>地圖</b></div>${gBtn(name || q, gurl)}`; return; }
     const r = q ? resolve(q, name) : null;
-    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) setDest(r);
+    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) { from = ME; setField("to", r); }
     else {
-      dest = null; drawPick(gurl ? "" : q || "");
-      if (gurl) $("navpick").insertAdjacentHTML("afterbegin", `<div class="navgrp">${gBtn(name || q, gurl)}</div>`);
-      else if (q) toast("離線地圖裡沒有這個地點，可以從清單選");
+      openPick("to");
+      if (q && !gurl) { $("nvq").value = q; search(q); toast("離線地圖裡沒有這個地點，可以從清單選"); }
+      if (gurl) $("navgrps").insertAdjacentHTML("afterbegin", `<div class="navgrp">${gBtn(name || q, gurl)}</div>`);
     }
   };
-  // _t：給自動測試用（模擬定位、檢查路線）
-  window.NAV = { go, _t: { load, resolve, walkRoute, transitOpts, progress, live, get plan() { return plan; }, setMe: (lat, lon, acc = 10) => onPos({ coords: { latitude: lat, longitude: lon, accuracy: acc } }) } };
+  // _t：給自動測試用（模擬定位、操作從／到、選交通方式）
+  window.NAV = {
+    go, _t: {
+      load, resolve, walkRoute, transitOpts, progress, live, costOf, clockFor, searchPlaces,
+      get plan() { return plan; }, get cards() { return cards; }, get stage() { return stage; }, get from() { return from; }, get dest() { return dest; }, get view() { return view; }, get hits() { return hits; },
+      setMe: (lat, lon, acc = 10) => onPos({ coords: { latitude: lat, longitude: lon, accuracy: acc } }),
+      setFrom: q => setField("from", q === "me" ? ME : (typeof q === "string" ? resolve(q) : q)),
+      setTo: q => setField("to", typeof q === "string" ? resolve(q) : q),
+      setWhen: (date, t) => { when = date ? { date, min: toMin(t) } : null; resetTrip(); stage = dest ? "compare" : "browse"; drawTop(); replan(); },
+      pickCard, tap: tapAt, longPress: longAt, data: () => D, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan
+    }
+  };
   // 這個地點有沒有收在導航資料裡（有名字對得上的地點，或座標落在有街道地圖的區域）
   const covered = (q, name) => { if (!D || !q) return false; const r = resolve(q, name); return !!r && (!!r.place || !!areaAt(r.lat, r.lon)); };
   const gmapDir = q => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
@@ -983,22 +1382,26 @@
       if (m) { const n = +m.headers.get("content-length") || (await m.blob()).size; txt = `✓ 離線地圖已存在這支手機（${(n / 1048576).toFixed(1)} MB），沒有網路也能用`; }
     } catch {}
     if (!txt) txt = location.protocol === "https:" ? "離線地圖下載中：請在有網路時打開網站一次，等這行變成 ✓" : "離線地圖（本機測試版）";
-    $("navst").textContent = txt + (D?.updated ? `・班次 ${D.updated} 查詢` : "");
+    navStat = txt + (D?.updated ? `・班次 ${D.updated} 查詢` : "");
+    if (stage === "browse") drawBrowse();
   };
+  let inited = false;
   const onShow = () => {
     if (location.hash === "#nav") {
+      document.body.classList.add("navpage");
+      if (stage === "go") document.body.classList.add("navon");
       load().then(() => {
-        status();
-        if (dest) { $("navgo").hidden = false; document.body.classList.add("navon"); resize(); replan(); }
-        else if ($("navpick").innerHTML === "") drawPick();
+        if (!inited) { inited = true; homeView(); drawTop(); }
+        status(); resize(); replan();
       }).catch(err => {
-        $("navst").textContent = err?.message === "old"
+        navStat = err?.message === "old"
           ? "這支手機的瀏覽器太舊，打不開離線地圖（iPhone 要 iOS 16.4 以上）。"
           : "離線地圖還沒下載好：請在有網路時再打開這一頁一次。";
+        drawTop(); drawBrowse(); sheetOpen = true; $("navsheet").classList.add("open");
       });
       startGPS(); startCompass(false);
-      clearInterval(timer); timer = setInterval(() => { if (dest) replan(); }, 30000);
-    } else { stopGPS(); stopCompass(); clearInterval(timer); document.body.classList.remove("navon"); }
+      clearInterval(timer); timer = setInterval(() => { if (stage !== "browse") replan(); }, 30000);
+    } else { stopGPS(); stopCompass(); clearInterval(timer); document.body.classList.remove("navon", "navpage", "nvpicking"); }
   };
   addEventListener("hashchange", onShow);
   onShow();
