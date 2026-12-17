@@ -328,6 +328,12 @@
         <div class="hlist">${sp.do.slice(0, 2).map(e => `<span class="hitem"><span><b>${esc(e.t)}</b><small>${esc(e.d.slice(0, 30))}…</small></span><i>›</i></span>`).join("")}</div><span class="demotag">示範</span></div>`;
       return () => { box.innerHTML = ""; };
     };
+    // 行程頁：全部收起來時（例如旅行結束後）先展開一天來示範，離開這一步再收起
+    const demoDay = sel => () => {
+      const X = window.DAYS; if (!X || [...document.querySelectorAll(sel)].some(e => e.offsetParent)) return null;
+      const d = T.days.find(x => x.items.some(it => it.ride))?.date; if (!d || X.isOpen(d)) return null;
+      X.open(d); return () => X.shut(d);
+    };
     const STEPS = [
       { page: "home", sel: "#hero", text: "嗨！我是瑞士小牛 Mooh 🐮 這是我們全家的瑞士旅行網站。我帶你花一分鐘逛一圈！", block: "start" },
       { page: "home", sel: "#herocow", text: "這是我！摸摸我會說冷知識。網站裡還藏了 8 個彩蛋，有空找找看 🥚" },
@@ -336,13 +342,13 @@
       { page: "home", sel: "#nextride .nextr", text: "下一段要搭的車：幾點、哪個月台、要不要另外買票。出發前會自動檢查有沒有誤點、改月台或取消。" },
       { page: "home", sel: "#herecard .here", demo: demoHere, text: "到了景點，這裡會出現推薦做什麼、吃什麼、買什麼伴手禮，點一下就有介紹和怎麼走。" },
       { page: "home", sel: "#homebody .tools", text: "旅行工具都在這裡：緊急求助、待辦、票券夾、行事曆、餐廳預約、吃喝玩買…" },
-      { page: "days", sel: "#datebar", text: "「行程」頁：點上面的日期，就會跳到那一天。", block: "start" },
-      { page: "days", sel: ".day .ticket .top", text: "每段交通都有一張車票卡：建議搭哪一班、月台、轉車，還有 Swiss Travel Pass 能不能免費搭。" },
-      { page: "days", sel: ".day .chgbtn", text: "每天都有這個按鈕，臨時想改行程就按它。" },
+      { page: "days", sel: "#datebar", text: "「行程」頁：一開始只展開今天。點上面的日期，就會打開那一天；點每天的標題可以打開或收起。", block: "start" },
+      { page: "days", sel: ".day .ticket .top", demo: demoDay(".day .ticket .top"), text: "每段交通都有一張車票卡：建議搭哪一班、月台、轉車，還有 Swiss Travel Pass 能不能免費搭。" },
+      { page: "days", sel: ".day .chgbtn", demo: demoDay(".day .chgbtn"), text: "打開每一天都有這個按鈕，臨時想改行程就按它。" },
       { page: "cal", sel: "#calgrid", text: "「行事曆」一眼看完整趟旅行，點日期看那天的安排。" },
       { page: "cal", sel: "#icsbtn", text: "按這個把行程加進手機的行事曆，手機會在每天早上和行程前準時提醒你。" },
       { page: "dine", sel: "#dinerec .dcard", text: "想吃的餐廳都幫你挑好了。按「幫我訂位」，就會寫好德文或法文的訂位信，還有打電話用的念稿。" },
-      { page: "home", sel: "nav.tabs", text: "最下面的按鈕可以切換頁面：美食、記帳、地圖導航（沒網路也能用）、翻譯、住宿、行李、相簿。小遊戲在首頁。" },
+      { page: "home", sel: "nav.tabs", text: "最下面的按鈕可以切換頁面：首頁、行程、地圖（沒網路也能用）、記帳。點「更多」還有美食、住宿、行李、相簿、翻譯、緊急求助和票券夾。小遊戲在首頁。" },
       { page: "home", sel: "#hero", text: "就這樣，教學完成！之後想再看，到首頁「旅行工具」按「使用教學」。祝玩得開心 🎉", block: "start", end: true }
     ];
     const visibleEl = sel => [...document.querySelectorAll(sel)].find(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });

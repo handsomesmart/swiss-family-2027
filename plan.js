@@ -513,14 +513,17 @@
   // ============================================================
   //  行程頁：標出改過的地方、吃玩買按鈕、餐廳訂位
   // ============================================================
-  const decorate = () => {
+  const decorate = only => {
     const tk = tKey();
     for (const day of T.days) {
+      if (only && day.date !== only) continue;
       const art = $("d-" + day.date); if (!art) continue;
       art.querySelectorAll(".pl-dec").forEach(e => e.remove());
       const h3 = art.querySelector(".dayhead h3");
       if (h3 && !h3.dataset.emo) { h3.dataset.emo = "1"; h3.insertAdjacentHTML("afterbegin", `<span class="demoji" aria-hidden="true">${EMO[day.date] || ""}</span>`); }
-      const m = modOf(day.date), est = estOf(day), seen = new Set();
+      const m = modOf(day.date), est = estOf(day), seen = new Set(), chg = !!(m.skip.length || m.delay.length || m.repl);
+      if (chg) art.querySelector(".dayhead .n").insertAdjacentHTML("beforeend", `<span class="pl-dec chgtag">✏️ 改過</span>`);
+      if (!art.dataset.built) continue; // 還沒展開的日子只要標題和「改過」
       art.querySelectorAll(":scope > ul.items > li").forEach((li, i) => {
         const it = day.items[i]; if (!it) return;
         const tEl = li.querySelector(":scope > .t");
@@ -537,7 +540,7 @@
       if (m.repl && ul) ul.insertAdjacentHTML("beforebegin", `<div class="pl-dec replbox"><div class="rbh">✨ 改過的安排${m.repl.at ? `（${esc(m.repl.at)} 修改）` : ""}</div>${m.repl.summary ? `<p class="note">${esc(m.repl.summary)}</p>` : ""}
         <ul class="items">${m.repl.items.map((it, k) => `<li><div class="t">${esc(it.t || "")}</div><div><div class="w">${esc(it.what)}</div>${it.note ? `<div class="nt">${esc(it.note)}</div>` : ""}<div class="row">${it.how ? `<span class="mode">${esc(it.how)}</span>` : ""}${it.from && it.to ? `<button type="button" class="spotbtn" data-rconn="${day.date}:${k}">🚆 查班次</button>` : ""}</div><div id="rc-${day.date}-${k}"></div></div></li>`).join("")}</ul>
         <p class="note">下面淡掉的是原本的安排。</p></div>`);
-      if (m.skip.length || m.delay.length || m.repl) head.insertAdjacentHTML("afterend", `<div class="pl-dec chgbar"><span>✏️ 這天的行程改過了（存在這支手機）</span><span><button type="button" class="lnk" data-share="${day.date}">傳給家人</button><button type="button" class="lnk" data-reset="${day.date}">恢復原本</button></span></div>`);
+      if (chg) head.insertAdjacentHTML("afterend", `<div class="pl-dec chgbar"><span>✏️ 這天的行程改過了（存在這支手機）</span><span><button type="button" class="lnk" data-share="${day.date}">傳給家人</button><button type="button" class="lnk" data-reset="${day.date}">恢復原本</button></span></div>`);
       head.insertAdjacentHTML("beforeend", `<button type="button" class="pl-dec chgbtn ${day.date === tk ? "hot" : ""}" data-chg="${day.date}">🧭 ${day.date === tk ? "有狀況要改行程" : "改這天行程"}</button>`);
       const rs = D.res.filter(r => r.date === day.date).sort((a, b) => a.time.localeCompare(b.time));
       if (rs.length && ul) ul.insertAdjacentHTML("afterend", `<div class="pl-dec dinebox"><b>🍽️ 餐廳訂位</b>${rs.map(r => `<div>${esc(r.time)} ${esc(r.n)}・${r.people} 位 <span class="rst ${r.status}">${STATUS[r.status]}</span></div>`).join("")}</div>`);
@@ -896,6 +899,7 @@
   // ============================================================
   const drawAll = () => { drawCk(); drawNext(); drawHere(); decorate(); drawCal(); drawDine(); drawSpots(); };
   drawAll();
+  addEventListener("daybuilt", e => decorate(e.detail));
   const tickAll = () => { drawCk(); drawNext(); liveNext(); wxCheck(); if (!P.here[tKey()]) drawHere(); };
   setTimeout(() => { liveNext(true); wxCheck(); dayCheck(); if (P.geo && dayOf(tKey()) && !P.here[tKey()]) geoCheck(true); }, 800);
   setInterval(() => { if (document.visibilityState === "visible") tickAll(); }, 60e3);

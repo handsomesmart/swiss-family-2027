@@ -16,7 +16,7 @@
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   const b64 = { to: u => btoa(String.fromCharCode(...u)), from: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
   // 打包時會換成這次的檔名（檔名帶內容的雜湊，內容沒變就不用重新下載）
-  const DATA = "data-a75dd5e2159d23bc.enc";
+  const DATA = "data-797b0841db710e8f.enc";
   window.NAVFILES = {"f":"nav/c9b2f86b05bd8a90.enc","n":384438,"t":6424477}; // 離線地圖：{ f 基本資料的檔名, n 大小, t 全部的大小 }
   let blob = null;
   const getBlob = async () => {

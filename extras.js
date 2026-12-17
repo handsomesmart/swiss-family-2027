@@ -280,11 +280,15 @@
   // ============================================================
   const SOS_KEY = "swiss27-sos";
   const sosMine = store.get(SOS_KEY, {});
-  const stayNow = T.stays.find(s => todayKey >= s.from && todayKey < s.to) || (todayKey < T.start ? T.stays[0] : todayKey >= T.end ? T.stays[T.stays.length - 1] : null);
+  // 用瑞士時間判斷今天晚上住哪裡（住宿、負責的辦事處、附近的醫院都看這個）
+  const zKey = () => S.swissNow ? S.swissNow().key : keyOf(new Date());
+  let sosDay = "", stayNow = null;
   const tel = n => `tel:${n.replace(/[^\d+]/g, "")}`;
   const F = [["ins", "保險公司"], ["pol", "保單號碼"], ["insTel", "保險公司海外急難電話", "tel"], ["who", "台灣的緊急聯絡人"], ["whoTel", "緊急聯絡人電話", "tel"], ["med", "血型、過敏、長期用藥"]];
   const drawSos = () => {
-    const sos = T.sos;
+    const sos = T.sos, zk = sosDay = zKey(), trip = zk >= T.start && zk <= T.end;
+    stayNow = T.stays.find(s => zk >= s.from && zk < s.to) || (zk < T.start ? T.stays[0] : T.stays[T.stays.length - 1]);
+    const mine = stayNow.office || "bern", offs = [...sos.offices].sort((a, b) => (b.id === mine) - (a.id === mine));
     $("sosbody").innerHTML = `
       <div class="box sosbox">
         <h3>瑞士緊急電話（免費，沒有 SIM 卡也能撥 112）</h3>
@@ -298,13 +302,21 @@
       </div>` : ""}
       <div class="box">
         <h3>台灣政府的急難協助</h3>
-        ${sos.taiwan.map(c => `<a class="tw" href="${tel(c.tel || c.n)}"><b>${esc(c.t)}</b><span class="num">${esc(c.n)}</span><small>${esc(c.note)}</small></a>`).join("")}
+        <p class="twhow">急難時先打負責這一區的辦事處；打不通再打另一個，或全球免付費專線</p>
+        ${offs.map((o, i) => `<div class="twoff${i ? "" : " here"}" data-off="${o.id}">
+          <div class="twh"><b>${esc(o.t)}</b>${i ? "" : `<span class="tag today">${trip ? "現在負責這一區" : "第一站負責這一區"}</span>`}</div>
+          <small>負責：${esc(o.area)}</small>
+          <a class="twsos" href="${tel(o.sos)}"><span>🆘 急難電話</span><b>${esc(o.sos)}</b><small>${esc(o.sosNote)}</small></a>
+          <a class="twtel" href="${tel(o.n)}"><span>上班時間</span><b>${esc(o.n)}</b></a>
+          <a class="twadr" href="${mapQ(o.addr)}" target="_blank" rel="noopener">📍 ${esc(o.addr)}&nbsp;↗</a>
+        </div>`).join("")}
+        <a class="tw" href="${tel(sos.world.tel)}"><b>${esc(sos.world.t)}</b><span class="num">${esc(sos.world.n)}</span><small>${esc(sos.world.note)}</small></a>
         <p class="src">資料來源：外交部領事事務局（2026/12 查詢）。</p>
       </div>
       <div class="box">
         <h3>看醫生、買藥</h3>
         <div class="two"><a class="btn ghost" href="https://www.google.com/maps/search/Apotheke" target="_blank" rel="noopener">附近的藥局 ↗</a><a class="btn ghost" href="https://www.google.com/maps/search/Notfall+Spital" target="_blank" rel="noopener">附近的急診 ↗</a></div>
-        <ul class="hosp">${sos.hospitals.map(h => { const here = todayKey >= h.days[0] && todayKey <= h.days[1]; return `<li class="${here ? "here" : ""}"><span>${esc(h.city)}${here ? '<span class="tag today">現在在這</span>' : ""}</span><a href="${mapQ(h.n)}" target="_blank" rel="noopener">${esc(h.n)} ↗</a></li>`; }).join("")}</ul>
+        <ul class="hosp">${sos.hospitals.map(h => { const here = zk >= h.days[0] && zk <= h.days[1]; return `<li class="${here ? "here" : ""}"><span>${esc(h.city)}${here ? '<span class="tag today">現在在這</span>' : ""}</span><a href="${mapQ(h.n)}" target="_blank" rel="noopener">${esc(h.n)} ↗</a></li>`; }).join("")}</ul>
         <p class="note">不嚴重的話先到藥局（Apotheke／Pharmacie），藥師可以給建議。急診和看醫生先付錢，收據和診斷書留好，回台灣申請保險。</p>
       </div>
       <div class="box">
@@ -320,8 +332,8 @@
         <h3>東西不見了</h3>
         <details class="guide"><summary>護照遺失或被偷</summary><ol class="steps">
           <li>到最近的警察局報案（說「I lost my passport」或「My passport was stolen」），拿報案證明（Police report）。</li>
-          <li>打給駐瑞士代表團（上面的電話），說明狀況和接下來的行程。</li>
-          <li>帶報案證明、證件照 2 張、身分證或護照影本，到伯恩的代表團辦「入國證明書」或補發護照。</li>
+          <li>先打給負責這一區的辦事處（現在是<b>${esc(offs[0].short)}</b>，電話在上面），說明狀況和接下來的行程，問清楚要到哪裡辦。</li>
+          <li>帶報案證明、證件照 2 張、身分證或護照影本，到辦事處說的地點辦「入國證明書」或補發護照。</li>
           <li>出發前先把護照拍照存在票券夾，補辦會快很多。</li></ol></details>
         <details class="guide"><summary>信用卡遺失或被盜刷</summary><ol class="steps">
           <li>馬上打發卡銀行的海外掛失電話（卡片背面、銀行 App 裡都有）。</li>
@@ -333,6 +345,11 @@
       </div>`;
   };
   drawSos();
+  // 頁面一直開著，過了瑞士的午夜自動換；正在填資料就先不動，填完再換
+  const sosTick = () => { if (zKey() !== sosDay && !$("sosform")?.contains(document.activeElement)) drawSos(); };
+  setInterval(sosTick, 30e3);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sosTick(); });
+  addEventListener("pageopen", e => { if (e.detail === "sos") sosTick(); });
   $("sosbody").addEventListener("click", e => {
     if (e.target.id === "sosaddr" && stayNow) showBig(stayNow.address.replace(", Switzerland", ""), "Please take us to this address. 請帶我們到這個地址。");
   });

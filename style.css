@@ -10,7 +10,7 @@
   --gold:#f4b860;
   --tint:light-dark(#fdf0e3,#22303e);
   --ice:light-dark(#e8f1f8,#1c2e40);
-  --nav:116px; /* 底部選單兩排，每排 58px */
+  --nav:66px; /* 底部選單一排 5 個 */
 }
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -79,6 +79,22 @@ section.page.on{display:block}
 .dayhead{padding:16px 18px 12px;background:var(--tint)}
 .dayhead .n{font-size:14px;color:var(--soft);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .dayhead h3{font-size:23px;font-weight:900;margin-top:4px}
+/* 收起的日子：標題、天氣、重點；點標題展開 */
+.dayhead{position:relative;padding-right:66px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.daytog{position:absolute;top:12px;right:12px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;padding:0;cursor:pointer}
+.daytog svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s;transform:rotate(180deg)}
+.day.shut .daytog svg{transform:none}
+.day.shut>:not(.dayhead),.day.shut .chgbtn,.day:not(.shut) .dsum,.day:not(.shut) .chgtag{display:none}
+.dsum{margin-top:8px;display:grid;gap:5px;font-size:16px;line-height:1.45}
+.dwx{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
+.dwx b{font-weight:900}
+.dwx span{color:var(--soft);font-size:15px}
+.dst{display:flex;gap:6px}
+.dst i{font-style:normal;color:var(--red);flex:none}
+.dchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.dchips span{font-size:14px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.dchips .pay{background:light-dark(#fff4dc,#3a3020);border-color:var(--gold)}
+.chgtag{font-size:13px;font-weight:700;padding:1px 10px;border-radius:999px;background:light-dark(#fff4dc,#3a3020);border:1px solid var(--gold);color:var(--ink)}
 .tag{background:var(--red);color:#fff;border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700}
 .tag.today{background:var(--blue)}
 
@@ -381,11 +397,20 @@ form.add input{flex:1;min-height:48px;font-size:16px;border:1px solid var(--line
 
 /* ---------- 底部選單 ---------- */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);box-shadow:0 -4px 16px rgba(20,20,20,.06)}
-nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:calc(var(--nav) / 2);text-decoration:none;color:var(--soft);font-size:13px;font-weight:700;white-space:nowrap}
-nav.tabs a:nth-child(n+6){border-top:1px solid var(--line)}
-nav.tabs a.claude svg{stroke:#d97757;stroke-width:2.6}
-nav.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-nav.tabs a.on{color:var(--red)}
+nav.tabs a,nav.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:calc(var(--nav) - 1px);padding:0;border:0;background:none;text-decoration:none;color:var(--soft);font:inherit;font-size:15px;line-height:1.2;font-weight:700;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+nav.tabs svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs .on{color:var(--red)}
+/* 「更多」的清單 */
+.moresheet .sbox{padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))}
+.moresheet h3{text-align:left;margin:4px 56px 16px 4px;line-height:36px}
+.moregrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.moregrid a{display:flex;align-items:center;gap:12px;min-height:68px;padding:10px 14px;border-radius:16px;border:2px solid var(--line);background:var(--tint);color:var(--ink);text-decoration:none;font-size:19px;font-weight:700;line-height:1.25;text-align:left;white-space:nowrap}
+.moregrid svg{flex:none;width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.moregrid a.on{border-color:var(--red);color:var(--red)}
+.moregrid a.claude svg{stroke:#d97757;stroke-width:2.6}
+.moregrid a.sos{background:var(--red);border-color:var(--red);color:light-dark(#fff,#1d1410)}
+.moregrid a.sos.on{border-color:var(--ink)}
+.moregrid a:active{transform:scale(.97)}
 /* Netlify 免費方案的標籤：不浮在畫面上，改放在每頁最下面（頁尾文字下方），捲到底才看得到 */
 #nl-badge-frame{position:static!important;display:block;margin:0 auto 4px;max-width:100%}
 footer{text-align:center;color:var(--soft);font-size:13px;padding:24px 16px 8px}
@@ -453,6 +478,23 @@ footer{text-align:center;color:var(--soft);font-size:13px;padding:24px 16px 8px}
 .call.big{grid-column:1/-1;background:var(--red);color:#fff;min-height:96px}
 .call.big b{color:#fff;font-size:40px}
 .addr{font-size:19px;font-weight:700;margin:0 0 12px}
+.twhow{margin:0 0 12px;padding:10px 14px;border-radius:12px;background:light-dark(#fff4dc,#3a3020);font-weight:700;font-size:16px;line-height:1.5}
+.twoff{border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:0 0 12px}
+.twoff.here{border:2px solid var(--red)}
+.twh{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.twh b{font-size:17px;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+.twoff.here .twh b{font-size:19px}
+.twoff small{display:block;font-size:14px;color:var(--soft);line-height:1.45}
+.twoff a{text-decoration:none;color:inherit}
+.twsos{display:block;margin:10px 0 8px;padding:10px 14px;border-radius:14px;background:light-dark(#fde8e5,#3a1f1c)}
+.twsos span{font-size:15px;font-weight:700}
+.twsos b{display:block;font-size:22px;font-weight:900;color:var(--red);line-height:1.3;white-space:nowrap}
+.twoff.here .twsos{background:var(--red);color:light-dark(#fff,#1d1410)}
+.twoff.here .twsos b{color:inherit;font-size:26px}
+.twoff.here .twsos small{color:inherit}
+.twtel{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-height:44px;font-size:15px}
+.twtel b{font-size:18px;color:var(--red);white-space:nowrap}
+.twadr{display:flex;align-items:center;min-height:44px;font-size:15px;line-height:1.45}
 .tw{display:block;padding:12px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit}
 .tw:first-of-type{border-top:0}
 .tw b{display:block;font-size:16px}
@@ -737,8 +779,8 @@ footer{position:relative}
 .factbox p{margin:4px 0 0;line-height:1.65}
 .factbox p.pop{animation:pop .35s ease}
 .factbox .lnk{align-self:flex-end}
-nav.tabs a:active svg{transform:scale(.85)}
-nav.tabs a svg{transition:transform .15s}
+nav.tabs a:active svg,nav.tabs button:active svg{transform:scale(.85)}
+nav.tabs svg{transition:transform .15s}
 /* 使用教學 */
 .tour{position:fixed;inset:0;z-index:97}
 .tspot{position:fixed;border-radius:16px;box-shadow:0 0 0 200vmax rgba(10,22,36,.66);transition:left .45s cubic-bezier(.4,0,.2,1),top .45s cubic-bezier(.4,0,.2,1),width .45s cubic-bezier(.4,0,.2,1),height .45s cubic-bezier(.4,0,.2,1);pointer-events:none}
@@ -964,7 +1006,9 @@ body.navon nav.tabs,body.navpage .offbar{display:none}
 .swt[aria-checked=true]{background:#2e8b57}
 .swt[aria-checked=true] i{transform:translateX(26px)}
 /* 字都用 px 寫，所以用 zoom 整頁放大約 15%；地圖的 canvas 不放大（手指拖曳、縮放的座標才對得上） */
-html.big section.page:not(#nav),html.big nav.tabs,html.big .nvtop,html.big .navban,html.big .navsheet,html.big .navctl,html.big .nvhint,html.big .nvload,html.big .npcard,html.big .nvpick{zoom:1.15}
+html.big section.page:not(#nav),html.big nav.tabs,html.big .nvtop,html.big .navban,html.big .navsheet,html.big .navctl,html.big .nvhint,html.big .nvload,html.big .npcard,html.big .nvpick,html.big .moresheet .sbox{zoom:1.15}
+html.big .moregrid a{gap:8px;padding:10px 9px}
+html.big .moresheet .sbox{max-height:calc(90vh / 1.15)}
 html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom,0px) + 16px)}
 
 /* ---------- 首頁：退房清單、週日提醒、台幣換算 ---------- */
