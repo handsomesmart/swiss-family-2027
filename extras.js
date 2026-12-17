@@ -58,7 +58,8 @@
       </div>`;
   };
   drawTools();
-  const anchor = $("a2btn");
+  // 放在「字體放大」下面（加到手機桌面 → 字體放大 → 旅行工具）
+  const anchor = document.querySelector("#homebody .bigbox") || $("a2btn");
   if (anchor) anchor.after(tools); else $("homebody").prepend(tools);
 
   // ============================================================

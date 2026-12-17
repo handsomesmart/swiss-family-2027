@@ -169,7 +169,7 @@
   const lineTxt = o => rides(o).map(l => `${l.cat} ${l.num}`.trim()).join(" → ");
   const firstCat = o => rides(o)[0]?.cat || "";
   // 費用標籤：交通卡和地圖的比較卡片共用
-  const COST = { pass: ["ok", "Pass 免費"], half: ["half", "Pass 半價"], res: ["res", "Pass 可搭・要另付訂位費"], pay: ["pay", "要另外買票"], check: ["chk", "價格請看 SBB App"] };
+  const COST = { pass: ["ok", "Pass 免費"], usual: ["ok", "Pass 通常免費"], half: ["half", "Pass 半價"], res: ["res", "Pass 可搭・要另付訂位費"], pay: ["pay", "要另外買票"], check: ["chk", "價格請看 SBB App"] };
   const costCls = c => (COST[c?.kind] || COST.check)[0];
   const costTag = c => c ? `<span class="cost ${costCls(c)}">${(COST[c.kind] || COST.check)[1]}</span>` : "";
   // 纜車這類隨到隨搭：班次間隔都在 3 分鐘內
