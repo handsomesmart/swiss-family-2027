@@ -633,21 +633,19 @@
   const page = $("nav"); if (!page) return;
   const body = $("navbody");
   body.innerHTML = `
-    <div class="nvwrap" id="nvwrap">
+    <div class="nvwrap bro noerr" id="nvwrap">
       <div class="nvtop" id="nvtop"></div>
       <div class="navban" id="navban" role="status" aria-live="polite"></div>
       <div class="navmap" id="navmap">
         <canvas id="navcv" aria-label="地圖：可以拖曳、縮放；點圖示看介紹，長按地圖可以選位置"></canvas>
         <div class="navpop" id="navpop" hidden></div>
       <div class="navctl" id="navctl">
-        <button type="button" data-nwc aria-label="顯示廁所" aria-pressed="false" title="廁所">🚻</button>
         <button type="button" data-nme aria-label="回到我的位置" title="回到我的位置">📍</button>
-        <button type="button" data-ncomp aria-label="指南針：地圖跟著我轉" title="指南針">🧭</button>
-        <button type="button" data-nzoom="1" aria-label="放大">＋</button>
-        <button type="button" data-nzoom="-1" aria-label="縮小">－</button>
+        <button type="button" data-ncomp aria-label="指南針：地圖跟著我轉" title="指南針" hidden>🧭</button>
+        <div class="nvzoom"><button type="button" data-nzoom="1" aria-label="放大">＋</button><button type="button" data-nzoom="-1" aria-label="縮小">－</button></div>
       </div>
       <div class="nvhint" id="nvhint" role="status" hidden></div>
-      <button type="button" class="nvwcgo" id="nvwcgo" data-nwcgo hidden>🚻 最近的廁所</button>
+      <div class="nvattr" aria-hidden="true">© OpenStreetMap</div>
       </div>
       <div class="navsheet" id="navsheet">
         <button type="button" class="navgrab" data-nsheet aria-label="展開或收起詳細資訊"><i></i></button>
@@ -667,7 +665,13 @@
   let gpsErr = "", sheetOpen = false, lastMode = "", atStart = false;
   // topOpen：起訖都選好後上方收成一行，點了才展開；autoFit：使用者還沒自己拖曳／縮放時，自動把路線放進畫面
   let topOpen = false, autoFit = true;
-  let wcOn = !!(S.store ? S.store.get("swiss27-wc", false) : false);
+  // 地圖上的分類篩選（一次一個，存在這支手機）：today 今天的行程、eat 吃、buy 買、wc 廁所；null 是沒選
+  const FILTS = ["today", "eat", "buy", "wc"];
+  let filt = S.store ? S.store.get("swiss27-navf", null) : null;
+  if (!FILTS.includes(filt)) filt = S.store?.get("swiss27-wc", false) ? "wc" : null; // 舊版的 🚻 開關
+  const wcOn = () => filt === "wc";
+  // 進入比較前的地圖畫面：按 ✕／結束時回到這裡
+  let browseView = null;
   const view = { x: gx(8.3), y: gy(47.05), s: 0.35, rot: 0, follow: false, headUp: false };
   const here = () => (me && me.acc < 2000 ? me : null);           // 真正的 GPS 位置
   const origin = () => (from === ME ? here() : from);              // 路線的起點
@@ -738,7 +742,9 @@
         ${grp(`📅 ${md(date)} 的行程`, seq)}
         ${grp("🚉 今天會用到的車站", sts)}
         ${grp("🎯 附近推薦（做、吃、買、餐廳）", recs)}
-      </div>`;
+      </div>
+      <p class="navst">${esc(navStat || "讀取離線地圖中…")}</p>
+      <p class="note">選好目的地，會先比較走路和搭車要多久、多少錢，選好再開始導航。沒有網路也能用：街道地圖、走路路線和事先存好的班次都在手機裡。</p>`;
     if (q) search(q);
   };
   const search = q => {
@@ -769,6 +775,7 @@
     if (from !== ME && dest && same(from, dest)) { if (field === "from") dest = null; else from = ME; toast("出發地和目的地是同一個地方"); }
     closePick(); closePop(); mapPick = null; hint(null);
     resetTrip();
+    if (stage === "browse" && dest) saveBrowse();
     stage = dest ? "compare" : "browse";
     sheetOpen = !!dest; topOpen = false; autoFit = true;
     drawTop(); replan(); fitRoute(true);
@@ -787,6 +794,11 @@
     document.body.classList.toggle("navon", stage !== "browse" && location.hash === "#nav");
     drawWhen();
     $("nvwrap").classList.toggle("cardon", cardMode());
+    $("nvwrap").classList.toggle("bro", stage === "browse");
+    // 🧭 只有真正開始導航時才有；結束導航就關掉「地圖跟著我轉」
+    const comp = stage === "go" && started, cb = $("navctl").querySelector("[data-ncomp]");
+    cb.hidden = !comp;
+    if (!comp && view.headUp) { view.headUp = false; view.rot = 0; cb.classList.remove("on"); draw(); }
   };
   // 要放進畫面的點：起點、終點、路線、上下車站
   const fitPts = () => {
@@ -816,6 +828,7 @@
     if (!D || !dest || (!force && !autoFit)) return;
     const P = fitPts(); if (!P.length) return;
     const R = freeRect(); if (!R.W || !R.H) return;
+    stopFling();
     const pad = 24, L = R.l + pad + 12, Rr = R.r - pad, Tp = R.t + pad + 36, B = R.b - pad; // 上面多留一點：目的地的圖釘和名字往上畫
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of P) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -830,6 +843,8 @@
   };
   // 瀏覽時的預設畫面：今天住的城市（還沒出發就是第一天）
   const homeView = () => { const s = stayOf(tripDay()); if (s) { view.x = s.x; view.y = s.y; view.s = 0.35; view.follow = false; } };
+  // 從看地圖進入比較交通方式前，記住原本的畫面；按 ✕／結束時回到這裡
+  const saveBrowse = () => { browseView = { x: view.x, y: view.y, s: view.s }; };
 
   // ---------- 上方：「從／到」面板（導航中收成一行） ----------
   const fromName = () => (from === ME ? "📍 我的位置" : from.n);
@@ -838,6 +853,15 @@
     const el = $("nvtop"), one = !!dest && stage !== "browse" && !topOpen;
     syncCls();
     el.classList.toggle("one", one);
+    el.classList.toggle("bro", stage === "browse");
+    if (stage === "browse") {
+      const chip = (f, t) => `<button type="button" class="nvchip" data-nchip="${f}" aria-pressed="${filt === f}">${t}</button>`;
+      el.innerHTML = `<div class="nvsearch"><button type="button" class="nvq" data-nfield="to"><span>🔍 要去哪裡？</span>${from !== ME ? `<small>從 ${esc(from.n)} 出發</small>` : ""}</button>${from !== ME ? `<button type="button" class="nvqx" data-nfromclr aria-label="改回從我的位置出發">✕</button>` : ""}</div>
+        <div class="nvchips" role="toolbar" aria-label="地圖上要顯示的地點">
+          <button type="button" class="nvchip go" data-nhome>🏠 回住宿</button>${chip("today", "📅 今天的行程")}${chip("eat", "🍴 吃")}${chip("buy", "🎁 買")}${chip("wc", "🚻 廁所")}${wcOn() ? `<button type="button" class="nvchip near" data-nwcgo>最近的</button>` : ""}
+        </div>`;
+      return;
+    }
     if (one) {
       el.innerHTML = `<button type="button" class="nvone" data-nedit aria-label="修改出發地或目的地"><span>${ICON[dest.k] || "📍"} <b>${esc(dest.n)}</b><small>・從${esc(from === ME ? "我的位置" : from.n)}</small></span><i aria-hidden="true">✎</i></button>`;
       return;
@@ -1011,11 +1035,11 @@
   }
   // 瀏覽地圖時
   let navStat = "";
+  let navErr = "";
   const drawBrowse = () => {
     $("navban").innerHTML = "";
-    sheet(`<div class="nsrow nvb" data-nsheet><div class="nst wide"><b>🗺️ 地圖</b><small>點圖示看介紹・長按地圖可以選位置</small></div><button type="button" class="ngo" data-nfield="to">要去哪裡？</button></div>${wcOn ? `<p class="nvwcnote">${WCNOTE()}</p>` : ""}`,
-      `<p class="navst">${esc(navStat || "讀取離線地圖中…")}</p>
-       <p class="note">上面選「從」和「到」，會先比較走路和搭車要多久、多少錢，選好再開始導航。沒有網路也能用：街道地圖、走路路線和事先存好的班次都在手機裡。</p>${FOOT}`);
+    $("nvwrap").classList.toggle("noerr", !navErr);
+    if (navErr) sheet(`<div class="nsrow"><div class="nst wide"><b>🗺️ 地圖</b><small>${esc(navErr)}</small></div></div>`, "", false);
   };
   // 比較交通方式
   const drawCards = () => {
@@ -1144,9 +1168,16 @@
     el.style.transform = `rotate(${rel}deg)`;
   };
   // 結束：回到看地圖，「從」回到我的位置
+  //  畫面：真正導航過 → 以我的位置為中心（城市大小）；從看地圖進來 → 回到原本的畫面；從別頁的導航按鈕進來 → 今天住的城市
   const endNav = () => {
+    const wasGo = started && stage === "go", g = here();
     from = ME; dest = null; stage = "browse"; resetTrip(); topOpen = false;
-    sheetOpen = false; closePop();
+    sheetOpen = false; closePop(); stopFling();
+    view.follow = false; view.rot = 0;
+    if (wasGo && g) { view.x = gx(g.lon); view.y = gy(g.lat); view.s = 0.35; }
+    else if (browseView) Object.assign(view, browseView);
+    else homeView();
+    browseView = null;
     drawTop(); replan();
   };
 
@@ -1193,6 +1224,7 @@
     closePop(); hint(null);
     if (src) { from = { n: src.n, lat: src.lat, lon: src.lon, k: "pin", x: gx(src.lon), y: gy(src.lat) }; }
     else from = ME;
+    if (stage === "browse") saveBrowse();
     dest = pt(w); resetTrip();
     chosen = { kind: "walk" }; stage = "go"; started = from === ME; lastMode = ""; topOpen = false; autoFit = true;
     drawTop(); replan(); fitRoute(true);
@@ -1206,15 +1238,18 @@
     wcGo(r.w, g ? null : { n: "地圖中心", lat: o.lat, lon: o.lon });
     return r;
   };
-  const setWC = on => {
-    wcOn = on; S.store?.set("swiss27-wc", on);
-    const b = document.querySelector("[data-nwc]"); if (b) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
-    $("nvwcgo").hidden = !on;
-    if (on && !hasWC(here() || viewCenter())) hint("這裡沒有存廁所資料");
-    else if (/廁所資料/.test($("nvhint").textContent)) hint(null);
-    if (stage === "browse") drawBrowse();
+  // 分類標籤：一次只選一個，再點一次取消
+  const setFilt = f => {
+    filt = FILTS.includes(f) ? f : null; S.store?.set("swiss27-navf", filt); S.store?.set("swiss27-wc", filt === "wc");
+    if (pop && pop.p.k === "wc" && filt !== "wc") closePop();
+    const h = $("nvhint").textContent;
+    if (filt === "wc" && !hasWC(here() || viewCenter())) hint("這裡沒有存廁所資料");
+    else if (filt === "wc" && !S.store?.get("swiss27-wcnote", false)) { S.store?.set("swiss27-wcnote", true); hint(WCNOTE(), `<button type="button" class="nvhx" data-nhintx>知道了</button>`); } // 第一次打開廁所：說明跳一次
+    else if (/廁所/.test(h)) hint(null);
+    if (stage === "browse") drawTop();
     draw();
   };
+  const setWC = on => setFilt(on ? "wc" : null);
   const wcPopHTML = w => {
     const g = here(), r = g ? walkRoute(g, w) : null, d = g ? (r ? r.len : llD(g, w)) : null;
     const fee = ["不確定要不要付費", "免費", "要付費"][w.fee];
@@ -1232,7 +1267,7 @@
       <b class="npt">🚻 ${esc(w.n)}</b>
       <ul class="npwcl">${rows}</ul>
       <div class="npbtns one"><button type="button" class="btn" data-npwc>🚶 帶我去</button></div>
-      <small class="npsrc">資料來自 OpenStreetMap，可能不完整</small>
+      <small class="npsrc">${esc(WCNOTE())}</small>
     </div>`;
   };
 
@@ -1289,6 +1324,28 @@
   };
   const toS = (x, y, W, H) => { const c = Math.cos(view.rot), s = Math.sin(view.rot), dx = x - view.x, dy = y - view.y; return [W / 2 + view.s * (dx * c - dy * s), H / 2 - view.s * (dx * s + dy * c)]; };
   const toW = (sx, sy) => { const W = map.clientWidth, H = map.clientHeight, c = Math.cos(view.rot), s = Math.sin(view.rot), rx = (sx - W / 2) / view.s, ry = -(sy - H / 2) / view.s; return [view.x + rx * c + ry * s, view.y - rx * s + ry * c]; };
+  // 文字寬度（量過的記起來，拖曳時才不用一直量）
+  const twC = new Map();
+  // 今天會用到的車站（行程資料裡的車站，對到時刻表的站點）
+  let tsC = { date: "", ids: new Set() };
+  const todayStops = date => {
+    if (tsC.date === date) return tsC.ids;
+    const ids = new Set(), st = Object.values(D.stops);
+    for (const p of D.places) if (p.k === "station" && p.days.includes(date)) for (const x of st) if (llD(p, x) < 40) ids.add(x.id);
+    return (tsC = { date, ids }).ids;
+  };
+  // 地圖上蓋著的東西（右邊的按鈕、提示、小卡片、© OpenStreetMap、資訊卡）：字要避開
+  let placed = [], lastBlk = [];
+  const blockRects = (W, H) => {
+    const m = map.getBoundingClientRect(), out = [];
+    const add = el => { if (!el) return; const r = el.getBoundingClientRect(); if (r.width && r.height) out.push([r.left - m.left - 2, r.top - m.top - 2, r.right - m.left + 2, r.bottom - m.top + 2]); };
+    for (const el of $("navctl").children) add(el);
+    if (!$("nvhint").hidden) add($("nvhint"));
+    if (pop && !$("navpop").hidden) add($("navpop").firstElementChild);
+    add(map.querySelector(".nvattr"));
+    const sh = $("navsheet").getBoundingClientRect(); if (sh.height && sh.top < m.bottom) out.push([0, sh.top - m.top, W, H]);
+    return out;
+  };
   const render = () => {
     raf = 0;
     if (!D || location.hash !== "#nav") return;
@@ -1297,7 +1354,9 @@
     const P = isDark() ? PAL.dark : PAL.light, s = view.s;
     const g = here();
     if (view.follow && g) { view.x = gx(g.lon); view.y = gy(g.lat); }
-    view.rot = view.headUp && heading != null ? heading * RAD : 0;
+    // 地圖跟著我轉：手指在地圖上、或放開後 3 秒內先不轉，拖曳縮放才不會亂跑
+    if (!view.headUp) view.rot = 0;
+    else if (heading != null && gmode === "idle" && !fling && Date.now() >= rotHold) view.rot = heading * RAD;
     const c = Math.cos(view.rot), sn = Math.sin(view.rot);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
     const rv = Math.hypot(W, H) / 2 / s;
@@ -1322,129 +1381,171 @@
     }
     ctx.setLineDash([]);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const font = (size, bold) => `${bold ? 700 : 500} ${size}px "Noto Sans TC",system-ui,sans-serif`;
+    const tw = (t, size, bold) => { const k = size + (bold ? "b" : "") + t; let w = twC.get(k); if (w == null) { ctx.font = font(size, bold); w = ctx.measureText(t).width; if (twC.size > 3000) twC.clear(); twC.set(k, w); } return w; };
+    // 比較時也畫推薦（或第一個）班次的搭車段，只能搭車的路線才看得到
+    const cOpt = stage === "compare" && cards?.opts?.length ? cards.opts.find(x => x.id === cards.rec) || cards.opts[0] : null;
+    // 路線
+    const drawRoutes = S2 => {
+      const line = (pts, color, w, dash) => { if (!pts || pts.length < 2) return; ctx.beginPath(); pts.forEach(([x, y], i) => { const [a, b] = S2(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.setLineDash(dash || []); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]); };
+      const route = pts => { line(pts, P.halo, 9); line(pts, P.route, 5.5); };
+      if (stage === "compare" && cards?.walk) { line(cards.walk.w.pts, P.halo, 7); line(cards.walk.w.pts, P.route, 3.5, [8, 6]); }
+      if (cOpt) line([[cOpt.a.x, cOpt.a.y], [cOpt.b.x, cOpt.b.y]], "#8b5cf6", 4, [10, 8]);
+      if (stage === "go") {
+        if (plan?.mode === "walk") route(plan.w.pts);
+        if (plan?.mode === "transit") {
+          const { pick, wa, wb } = plan, sp = plan.src;
+          if (wa) route(wa.pts); else if (sp) line([[gx(sp.lon), gy(sp.lat)], [pick.a.x, pick.a.y]], P.route, 3, [6, 6]);
+          line([[pick.a.x, pick.a.y], [pick.b.x, pick.b.y]], "#8b5cf6", 4, [10, 8]);
+          if (wb) { line(wb.pts, P.halo, 7); line(wb.pts, P.route, 3.5, [2, 6]); }
+        }
+        const o = here() || plan?.src;
+        if (["ride", "arrow", "far"].includes(plan?.mode) && o) line([[gx(o.lon), gy(o.lat)], [dest.x, dest.y]], P.route, 3, [6, 8]);
+        if (plan?.away && g) line([[gx(g.lon), gy(g.lat)], [from.x, from.y]], "#888", 3, [4, 6]);
+      }
+    };
     const S2 = (x, y) => toS(x, y, W, H);
-    const text = (t, x, y, size, color, bold) => { ctx.font = `${bold ? 700 : 500} ${size}px "Noto Sans TC",system-ui,sans-serif`; ctx.lineWidth = 3.5; ctx.strokeStyle = P.halo; ctx.strokeText(t, x, y); ctx.fillStyle = color; ctx.fillText(t, x, y); };
+    const inV = (x, y, m = 20) => x > -m && y > -m && x < W + m && y < H + m;
+    const text = (t, x, y, size, color, bold) => { ctx.font = font(size, bold); ctx.lineWidth = 3.5; ctx.strokeStyle = P.halo; ctx.strokeText(t, x, y); ctx.fillStyle = color; ctx.fillText(t, x, y); };
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    // 街名
-    const taken = [];
-    const free = (x, y, w, h) => { for (const r of taken) if (Math.abs(r[0] - x) < (r[2] + w) / 2 && Math.abs(r[1] - y) < (r[3] + h) / 2) return false; taken.push([x, y, w, h]); return true; };
+    // 先收集「要畫的圖示」和「想寫的字」，字照優先順序放：起訖 > 住宿 > 今天的行程 > 今天的車站／路線的站 > 推薦 > 其他站 > 街名
+    //  字不能疊到已經放好的字或圖示、右邊的按鈕、提示、小卡片，也不能超出地圖；放不下就不寫
+    const cand = [], mks = [];
+    const lab = (pri, t, size, color, bold, pos, ang) => cand.push({ pri, t, size, color, bold, pos, ang: ang || 0 });
+    const box = (pri, x0, y0, x1, y1) => cand.push({ pri, box: [x0, y0, x1, y1] });
+    const short = t => (t.length > 16 ? t.slice(0, 15) + "…" : t);
+    hits = [];
+    // 街名（放大到街道等級才有）
     if (s >= 1.1) {
       let n = 0;
-      ctx.font = `500 12px "Noto Sans TC",system-ui,sans-serif`;
       for (const a of D.areas) {
         if (a.gb[2] < view.x - rv || a.gb[0] > view.x + rv || a.gb[3] < view.y - rv || a.gb[1] > view.y + rv) continue;
         for (const L of a.labels) {
-          if (n > 50) break;
+          if (n >= 80) break;
           const [x1, y1] = S2(L.x1, L.y1), [x2, y2] = S2(L.x2, L.y2), mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-          if (mx < 0 || my < 0 || mx > W || my > H) continue;
-          const len = Math.hypot(x2 - x1, y2 - y1), tw = ctx.measureText(L.t).width;
-          if (len < tw + 16 || !free(mx, my, Math.max(tw, 30), Math.max(tw, 30) * 0.5)) continue;
+          if (!inV(mx, my, 0) || Math.hypot(x2 - x1, y2 - y1) < tw(L.t, 12) + 16) continue;
           let ang = Math.atan2(y2 - y1, x2 - x1); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
-          ctx.save(); ctx.translate(mx, my); ctx.rotate(ang); text(L.t, 0, 0, 12, P.text); ctx.restore(); n++;
+          lab(6, L.t, 12, P.text, false, [[mx, my]], ang); n++;
         }
       }
     }
-    // 路線
-    const line = (pts, color, w, dash) => { if (!pts || pts.length < 2) return; ctx.beginPath(); pts.forEach(([x, y], i) => { const [a, b] = S2(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.setLineDash(dash || []); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]); };
-    const route = pts => { line(pts, P.halo, 9); line(pts, P.route, 5.5); };
-    if (stage === "compare" && cards?.walk) { line(cards.walk.w.pts, P.halo, 7); line(cards.walk.w.pts, P.route, 3.5, [8, 6]); }
-    // 比較時也畫推薦（或第一個）班次的搭車段，只能搭車的路線才看得到
-    const cOpt = stage === "compare" && cards?.opts?.length ? cards.opts.find(x => x.id === cards.rec) || cards.opts[0] : null;
-    if (cOpt) line([[cOpt.a.x, cOpt.a.y], [cOpt.b.x, cOpt.b.y]], "#8b5cf6", 4, [10, 8]);
-    if (stage === "go") {
-      if (plan?.mode === "walk") route(plan.w.pts);
-      if (plan?.mode === "transit") {
-        const { pick, wa, wb } = plan, sp = plan.src;
-        if (wa) route(wa.pts); else if (sp) line([[gx(sp.lon), gy(sp.lat)], [pick.a.x, pick.a.y]], P.route, 3, [6, 6]);
-        line([[pick.a.x, pick.a.y], [pick.b.x, pick.b.y]], "#8b5cf6", 4, [10, 8]);
-        if (wb) { line(wb.pts, P.halo, 7); line(wb.pts, P.route, 3.5, [2, 6]); }
-      }
-      const o = here() || plan?.src;
-      if (["ride", "arrow", "far"].includes(plan?.mode) && o) line([[gx(o.lon), gy(o.lat)], [dest.x, dest.y]], P.route, 3, [6, 8]);
-      if (plan?.away && g) line([[gx(g.lon), gy(g.lat)], [from.x, from.y]], "#888", 3, [4, 6]);
-    }
-    // 圖示：今天的地點一直顯示，其他放大才顯示；點選判斷用這份清單
-    hits = [];
-    const date = tripDay(), today = new Set([stayOf(date), ...todayPlaces(date)].filter(Boolean));
-    for (const p of D.places) if (!today.has(p) && p.days.includes(date) && p.k !== "station" && p.k !== "town") today.add(p);
-    const mk = (p, x, y, r, big) => {
+    // 地點：住宿一直顯示；選了分類就只多顯示那一類；沒選就是今天的行程，放大到街道等級才顯示其他推薦
+    const date = tripDay(), todayIt = new Set(todayPlaces(date)), tSt = todayStops(date), f = filt;
+    const CATS = { eat: ["eat", "dine"], buy: ["buy"] };
+    const mkPlace = (p, x, y, r) => () => {
       ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = P.mk; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = p.k === "stay" ? P.dest : P.stop; ctx.stroke();
       ctx.font = `${Math.round(r * 1.15)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = P.text; ctx.fillText(ICON[p.k] || "📍", x, y + 1);
-      if (big && s >= 0.3 && free(x, y + r + 10, ctx.measureText(p.n).width + 8, 16)) text(p.n.length > 16 ? p.n.slice(0, 15) + "…" : p.n, x, y + r + 10, 12, P.text, true);
     };
     for (const p of D.places) {
-      if (p.k === "station") continue;
-      const isT = today.has(p);
-      if (!isT && s < 0.5) continue;
-      const [x, y] = S2(p.x, p.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      const r = isT ? 13 : 9;
-      mk(p, x, y, r, isT); hits.push({ x, y, r: r + 10, p });
+      if (p.k === "station") continue; // 車站畫成站點（下面）
+      let pri = null;
+      if (p.k === "stay") pri = 1;
+      else if (CATS[f]) { if (CATS[f].includes(p.k)) pri = 4; }
+      else if (f !== "wc" && todayIt.has(p)) pri = 2;
+      else if (!f && s >= 1.1) pri = 4;
+      if (pri == null) continue;
+      const [x, y] = S2(p.x, p.y); if (!inV(x, y)) continue;
+      const r = pri <= 2 ? 13 : 10;
+      mks.push({ z: 3, f: mkPlace(p, x, y, r) }); box(pri, x - r, y - r, x + r, y + r); hits.push({ x, y, r: r + 10, p });
+      if (s >= (pri === 1 ? 0 : pri === 2 ? 0.15 : 0.3)) lab(pri, short(p.n), 12, P.text, true, [[x, y + r + 10], [x, y - r - 10]]);
     }
-    // 車站：路線用到的上下車站一律畫、寫站名；其他的放大一點才畫
+    // 車站：路線用到的上下車站一律畫、寫站名；今天的車站畫點、寫站名；其他的放大才畫點，放很大才寫站名
     const rst = [];
     if (cOpt) rst.push(cOpt.a, cOpt.b);
     if (stage === "go" && plan?.mode === "transit") rst.push(plan.pick.a, plan.pick.b);
     if (stage === "go" && plan?.mode === "ride") rst.push(plan.x.a, plan.x.b);
-    const rIds = new Set(rst.map(st => st.id));
-    // 起點、終點旁邊已經有名字：太近的車站就不寫站名，免得疊在一起
-    const ends = [from !== ME ? from : g, dest].filter(Boolean).map(p => S2(gx(p.lon), gy(p.lat)));
-    const stList = s >= 0.08 ? [...Object.values(D.stops), ...rst.filter(st => !D.stops[st.id])] : rst;
-    for (const st of stList) {
-      const [x, y] = S2(st.x, st.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      const big = rIds.has(st.id);
-      ctx.beginPath(); ctx.arc(x, y, big ? 8 : 6, 0, 7); ctx.fillStyle = big ? "#8b5cf6" : P.stop; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = P.halo; ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
-      const nearEnd = big && ends.some(([ex, ey]) => Math.hypot(ex - x, ey - y) < 40);
-      if ((s >= 0.35 || big) && !nearEnd && free(x, y - 15, ctx.measureText(st.n).width + 8, 16)) text(st.n, x, y - 15, 12, big ? "#6d3fd6" : P.stop, true);
+    const seen = new Set();
+    const addStop = (st, kind) => {
+      if (!st || seen.has(st.id)) return; seen.add(st.id);
+      const [x, y] = S2(st.x, st.y); if (!inV(x, y)) return;
+      const big = kind === "route", r = big ? 8 : kind === "today" ? 7 : 5.5;
+      mks.push({ z: 1, f: () => {
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = big ? "#8b5cf6" : P.stop; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = P.halo; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, big ? 2.6 : 2.2, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+      } });
+      const pri = kind === "other" ? 5 : 3;
+      box(pri, x - r, y - r, x + r, y + r);
+      if (kind !== "other" || s >= 2.5) lab(pri, short(st.n), 12, big ? "#6d3fd6" : P.stop, true, [[x, y - r - 9], [x, y + r + 9]]);
       hits.push({ x, y, r: 16, p: { id: "s" + st.id, n: st.n, lat: st.lat, lon: st.lon, k: "station" } });
-    }
-    // 廁所：要付費的加「¢」，確定關著的畫淡一點；縮太小只畫點
-    if (wcOn && D.wc?.length && s >= 0.12) {
-      const z = swissNow();
+    };
+    for (const st of rst) addStop(st, "route");
+    if (!f || f === "today") for (const id of tSt) addStop(D.stops[id], "today");
+    if (!f && s >= 0.6) for (const st of Object.values(D.stops)) addStop(st, "other");
+    // 廁所：圓角方塊（和圓形的站點分得出來）；要付費的加「¢」，確定關著的畫淡一點；縮太小只畫小方塊
+    if (wcOn() && D.wc?.length && s >= 0.12) {
+      const z = swissNow(), rr = (x, y, h, rad) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - h, y - h, h * 2, h * 2, rad); else ctx.rect(x - h, y - h, h * 2, h * 2); };
       for (const w of D.wc) {
-        const [x, y] = S2(w.x, w.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-        ctx.globalAlpha = openNow(w.hrs, z) === false ? 0.4 : 1;
-        if (s < 0.45) { ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fillStyle = "#2b6cb0"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke(); }
-        else {
-          ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fillStyle = "#2b6cb0"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
-          ctx.font = '14px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; ctx.fillText("🚻", x, y + 1);
-          if (w.fee === 2) { ctx.beginPath(); ctx.arc(x + 10, y - 10, 7, 0, 7); ctx.fillStyle = "#c2600c"; ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = '700 11px system-ui,sans-serif'; ctx.fillText("¢", x + 10, y - 9); }
-        }
-        ctx.globalAlpha = 1;
-        hits.push({ x, y, r: s < 0.45 ? 12 : 18, p: w });
+        const [x, y] = S2(w.x, w.y); if (!inV(x, y)) continue;
+        const dim = openNow(w.hrs, z) === false, small = s < 0.45, h = small ? 5.5 : 12;
+        mks.push({ z: 2, f: () => {
+          ctx.globalAlpha = dim ? 0.4 : 1;
+          rr(x, y, h, small ? 2 : 5); ctx.fillStyle = "#2b6cb0"; ctx.fill(); ctx.lineWidth = small ? 1.5 : 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+          if (!small) {
+            ctx.font = '14px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; ctx.fillStyle = "#fff"; ctx.fillText("🚻", x, y + 1);
+            if (w.fee === 2) { ctx.beginPath(); ctx.arc(x + 11, y - 11, 7, 0, 7); ctx.fillStyle = "#c2600c"; ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = '700 11px system-ui,sans-serif'; ctx.fillText("¢", x + 11, y - 10); }
+          }
+          ctx.globalAlpha = 1;
+        } });
+        box(4, x - h, y - h, x + h, y + h);
+        hits.push({ x, y, r: small ? 12 : 18, p: w });
       }
     }
     // 起點（不是我的位置時）
     if (from !== ME) {
       const [x, y] = S2(from.x, from.y);
-      ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
-      ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = "#2e8b57"; ctx.fill();
-      text("起點", x, y - 20, 13, "#2e8b57", true);
+      mks.push({ z: 4, f: () => { ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = "#2e8b57"; ctx.fill(); } });
+      box(0, x - 10, y - 10, x + 10, y + 10); lab(0, "起點", 13, "#2e8b57", true, [[x, y - 20], [x, y + 20]]);
     }
     // 目的地
     if (dest) {
       const [x, y] = S2(dest.x, dest.y);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 14, y - 18, x - 11, y - 34, x, y - 34); ctx.bezierCurveTo(x + 11, y - 34, x + 14, y - 18, x, y); ctx.fillStyle = P.dest; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, y - 23, 4.5, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
-      text(dest.n, x, y - 46, 14, P.dest, true);
+      mks.push({ z: 4, f: () => {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 14, y - 18, x - 11, y - 34, x, y - 34); ctx.bezierCurveTo(x + 11, y - 34, x + 14, y - 18, x, y); ctx.fillStyle = P.dest; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y - 23, 4.5, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+      } });
+      box(0, x - 14, y - 36, x + 14, y + 2); lab(0, short(dest.n), 14, P.dest, true, [[x, y - 46], [x, y + 14]]);
     }
     // 長按選的點
-    if (pop && pop.p.k === "pin") { const [x, y] = S2(gx(pop.p.lon), gy(pop.p.lat)); ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = P.dest; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+    if (pop && pop.p.k === "pin") { const [x, y] = S2(gx(pop.p.lon), gy(pop.p.lat)); mks.push({ z: 4, f: () => { ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = P.dest; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke(); } }); }
     // 我
     if (g) {
       const [x, y] = S2(gx(g.lon), gy(g.lat));
-      ctx.beginPath(); ctx.arc(x, y, Math.max(10, g.acc * s), 0, 7); ctx.fillStyle = "rgba(31,111,224,.13)"; ctx.fill();
-      if (heading != null) {
-        const a = heading * RAD - view.rot - Math.PI / 2;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 34, a - 0.45, a + 0.45); ctx.closePath();
-        const gr = ctx.createRadialGradient(x, y, 4, x, y, 34); gr.addColorStop(0, "rgba(31,111,224,.55)"); gr.addColorStop(1, "rgba(31,111,224,0)"); ctx.fillStyle = gr; ctx.fill();
-      }
-      ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
-      ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 7); ctx.fillStyle = "#1f6fe0"; ctx.fill();
+      mks.push({ z: 5, f: () => {
+        ctx.beginPath(); ctx.arc(x, y, Math.max(10, g.acc * s), 0, 7); ctx.fillStyle = "rgba(31,111,224,.13)"; ctx.fill();
+        if (heading != null) {
+          const a = heading * RAD - view.rot - Math.PI / 2;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 34, a - 0.45, a + 0.45); ctx.closePath();
+          const gr = ctx.createRadialGradient(x, y, 4, x, y, 34); gr.addColorStop(0, "rgba(31,111,224,.55)"); gr.addColorStop(1, "rgba(31,111,224,0)"); ctx.fillStyle = gr; ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 7); ctx.fillStyle = "#1f6fe0"; ctx.fill();
+      } });
+      box(0, x - 9, y - 9, x + 9, y + 9);
     }
+    // 小卡片先放好位置，字才知道要避開哪裡
+    drawPop();
+    const blk = blockRects(W, H), hit2 = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const occ = [], out = [];
+    const order = cand.map((c, i) => [c, i, c.pri * 2 + (c.box ? 0 : 1)]).sort((a, b) => a[2] - b[2] || a[1] - b[1]);
+    for (const [c] of order) {
+      if (c.box) { occ.push(c.box); continue; }
+      const w = tw(c.t, c.size, c.bold) + 6, h = c.size + 4, ca = Math.abs(Math.cos(c.ang)), sa = Math.abs(Math.sin(c.ang));
+      const bw = w * ca + h * sa, bh = w * sa + h * ca;
+      for (const [x, y] of c.pos) {
+        const r = [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2];
+        if (r[0] < 2 || r[1] < 2 || r[2] > W - 2 || r[3] > H - 2) continue;
+        if (blk.some(b => hit2(r, b)) || occ.some(b => hit2(r, b))) continue;
+        occ.push(r); out.push({ t: c.t, pri: c.pri, x, y, size: c.size, color: c.color, bold: c.bold, ang: c.ang, r }); break;
+      }
+    }
+    placed = out; lastBlk = blk;
+    // 畫：街名 → 路線 → 圖示 → 其他的字（字在最上面才看得清楚）
+    for (const L of out) if (L.pri === 6) { ctx.save(); ctx.translate(L.x, L.y); ctx.rotate(L.ang); text(L.t, 0, 0, L.size, L.color, L.bold); ctx.restore(); }
+    drawRoutes(S2);
+    mks.sort((a, b) => a.z - b.z); for (const m of mks) m.f();
+    for (const L of out) if (L.pri !== 6) text(L.t, L.x, L.y, L.size, L.color, L.bold);
     // 北方
     if (view.rot) { ctx.save(); ctx.translate(28, H - 120); ctx.rotate(-view.rot); ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(7, 8); ctx.lineTo(0, 3); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fillStyle = "#d23a2c"; ctx.fill(); ctx.restore(); text("北", 28, H - 98, 12, P.text, true); }
-    drawPop();
   };
   const resize = () => {
     const dpr = devicePixelRatio || 1, w = map.clientWidth, h = map.clientHeight;
@@ -1455,10 +1556,17 @@
   };
   if (window.ResizeObserver) new ResizeObserver(resize).observe(map); else addEventListener("resize", resize);
 
-  // ---------- 手勢：拖曳、雙指縮放、滾輪、點一下、長按 ----------
-  const ptr = new Map(); let pinch = null, press = null;
+  // ---------- 手勢：單指拖曳、雙指縮放（以兩指中點為中心）、滾輪、點一下、長按 ----------
+  //  聽整個 .navmap：手指放在小卡片、提示、文字上也能拖曳縮放；第一根手指放在按鈕上就是按鈕，
+  //  但第二根手指放下來時兩根都變成縮放，那個按鈕不會被按到。點一下、長按只算從地圖本身開始的手指。
+  const ptr = new Map();
+  let lastFling = null, gmode = "idle", press = null, pan = null, pinch = null, multi = false, eatUntil = 0, fling = 0, rotHold = 0;
+  const loc = e => { const r = map.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  // 讓世界座標 w 剛好在畫面上的 (sx, sy)：手指按住的地方一直跟著手指（地圖轉了也對）
+  const pinTo = (w, sx, sy) => { const c = toW(sx, sy); view.x += w[0] - c[0]; view.y += w[1] - c[1]; };
+  const stopFling = () => { if (fling) cancelAnimationFrame(fling); fling = 0; };
   const zoomAt = (f, sx, sy) => {
-    autoFit = false; // 使用者自己縮放後，就不再自動縮放
+    autoFit = false; stopFling(); // 使用者自己縮放後，就不再自動縮放
     const before = toW(sx, sy);
     view.s = Math.max(0.001, Math.min(8, view.s * f));
     const after = toW(sx, sy);
@@ -1477,40 +1585,103 @@
     if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
     openPop({ id: "", n: "地圖上選的位置", lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), k: "pin" }); draw();
   };
-  cv.addEventListener("pointerdown", e => {
-    try { cv.setPointerCapture(e.pointerId); } catch {} ptr.set(e.pointerId, [e.offsetX, e.offsetY]);
+  const startPan = (w, x, y) => { gmode = "pan"; pinch = null; view.follow = false; autoFit = false; pan = { w, v: [{ t: performance.now(), x, y }] }; };
+  const startPinch = () => {
+    const [a, b] = [...ptr.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    gmode = "pinch"; pan = null; view.follow = false; autoFit = false;
+    pinch = { d0: Math.max(8, Math.hypot(a.x - b.x, a.y - b.y)), s0: view.s, w: toW(mx, my) };
+  };
+  // 很快地滑一下放開：地圖繼續滑一小段再慢慢停下（下一次碰到就停）
+  const startFling = (vx, vy) => {
+    let t0 = performance.now();
+    const step = t => {
+      const dt = Math.min(40, Math.max(0, t - t0)); t0 = t;
+      panBy(vx * dt, vy * dt);
+      const k = Math.exp(-dt / 325); vx *= k; vy *= k;
+      if (Math.hypot(vx, vy) < 0.02) { fling = 0; laterArea(); draw(); return; }
+      fling = requestAnimationFrame(step);
+    };
+    fling = requestAnimationFrame(step);
+  };
+  map.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (ptr.size >= 2) return; // 第三根手指不理
+    stopFling();
+    const [x, y] = loc(e), btn = !!e.target.closest("button, a, input, select, textarea");
+    ptr.set(e.pointerId, { x, y, btn });
     if (ptr.size === 1) {
-      press = { x: e.offsetX, y: e.offsetY, t: Date.now(), moved: false, long: false };
-      press.timer = setTimeout(() => { if (press && !press.moved && ptr.size === 1) { press.long = true; longAt(press.x, press.y); } }, 500);
-    } else { if (press) clearTimeout(press.timer); press = null; }
-    if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s }; }
+      multi = false;
+      if (btn) { gmode = "btn"; return; } // 按鈕：照一般按鈕處理
+      try { map.setPointerCapture(e.pointerId); } catch {}
+      gmode = "press";
+      press = { x, y, t: Date.now(), w: toW(x, y), cv: e.target === cv, long: false };
+      if (press.cv) press.timer = setTimeout(() => { if (press && gmode === "press" && ptr.size === 1) { press.long = true; longAt(press.x, press.y); } }, 500);
+      return;
+    }
+    // 第二根手指：兩指縮放（不管第一根在按鈕、小卡片還是地圖上）
+    multi = true;
+    if (press) { clearTimeout(press.timer); press = null; }
+    for (const id of ptr.keys()) try { map.setPointerCapture(id); } catch {}
+    startPinch(); draw();
   });
-  cv.addEventListener("pointermove", e => {
-    const old = ptr.get(e.pointerId); if (!old) return;
-    const now = [e.offsetX, e.offsetY]; ptr.set(e.pointerId, now);
-    if (press && Math.hypot(now[0] - press.x, now[1] - press.y) > 8) { press.moved = true; clearTimeout(press.timer); }
-    if (ptr.size === 1 && (!press || press.moved)) panBy(now[0] - old[0], now[1] - old[1]);
-    else if (ptr.size === 2 && pinch) {
-      const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-      panBy((now[0] - old[0]) / 2, (now[1] - old[1]) / 2);
-      zoomAt((pinch.s * d / pinch.d) / view.s, mx, my);
+  map.addEventListener("pointermove", e => {
+    const p = ptr.get(e.pointerId); if (!p) return;
+    [p.x, p.y] = loc(e);
+    if (gmode === "press" && press) {
+      // 超過 8px 才算拖曳；一開始拖就照「從按下去的地方算起」移動，前 8px 不會不見
+      if (Math.hypot(p.x - press.x, p.y - press.y) <= 8) return;
+      clearTimeout(press.timer); const w = press.w; press = null; startPan(w, p.x, p.y);
+    }
+    if (gmode === "pan" && pan) {
+      pinTo(pan.w, p.x, p.y);
+      const t = performance.now(); pan.v.push({ t, x: p.x, y: p.y }); while (pan.v.length > 2 && t - pan.v[0].t > 100) pan.v.shift();
+      draw();
+    } else if (gmode === "pinch" && pinch && ptr.size === 2) {
+      const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      view.s = Math.max(0.001, Math.min(8, pinch.s0 * d / pinch.d0));
+      pinTo(pinch.w, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      draw();
     }
   });
   const up = e => {
-    const had = ptr.has(e.pointerId); ptr.delete(e.pointerId); if (ptr.size < 2) pinch = null;
-    if (!had) return;
-    if (press) {
+    const p = ptr.get(e.pointerId); if (!p) return;
+    ptr.delete(e.pointerId);
+    if (multi) eatUntil = Date.now() + 300; // 雙指之後跟著來的 click（例如第一根手指放在 ＋ 上）不算
+    try { if (map.hasPointerCapture(e.pointerId)) map.releasePointerCapture(e.pointerId); } catch {}
+    const was = gmode;
+    if (was === "pinch" && ptr.size === 1) {
+      // 放開一根手指：剩下那根從它現在的位置接著拖，地圖不會跳
+      const q = [...ptr.values()][0]; startPan(toW(q.x, q.y), q.x, q.y); pan.v = [];
+      return;
+    }
+    if (was === "press" && press) {
       clearTimeout(press.timer);
-      if (e.type === "pointerup" && !press.moved && !press.long && Date.now() - press.t < 400) tapAt(press.x, press.y);
-      else if (press.moved) laterArea();
+      if (e.type === "pointerup" && press.cv && !press.long && !multi && Date.now() - press.t < 400) tapAt(press.x, press.y);
       press = null;
     }
+    if (ptr.size) return;
+    gmode = "idle"; pinch = null;
+    if (was === "pan" && pan && !multi) {
+      const v = pan.v, t = performance.now(), L = v[v.length - 1], F = v[0];
+      lastFling = { n: v.length, gap: Math.round(t - L.t), span: Math.round(L.t - F.t) };
+      if (v.length > 1 && t - L.t < 100 && L.t - F.t > 10) {
+        const vx = (L.x - F.x) / (L.t - F.t), vy = (L.y - F.y) / (L.t - F.t);
+        lastFling.v = +Math.hypot(vx, vy).toFixed(2); lastFling.dx = Math.round(L.x - F.x);
+        if (Math.hypot(vx, vy) > 0.35) startFling(vx, vy);
+      }
+    }
+    pan = null;
+    if ((was === "pan" || was === "pinch") && !fling) laterArea();
+    if (view.headUp && was !== "btn") { rotHold = Date.now() + 3000; setTimeout(draw, 3050); }
+    draw();
   };
-  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-  cv.addEventListener("contextmenu", e => e.preventDefault()); // 長按不要跳出選單
-  cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
-  cv.addEventListener("dblclick", e => zoomAt(2, e.offsetX, e.offsetY));
+  map.addEventListener("pointerup", up); map.addEventListener("pointercancel", up);
+  map.addEventListener("click", e => { if (Date.now() < eatUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
+  map.addEventListener("contextmenu", e => e.preventDefault()); // 長按不要跳出選單
+  // iPhone Safari：雙指在地圖上時不要整頁放大
+  for (const t of ["gesturestart", "gesturechange", "gestureend"]) map.addEventListener(t, e => e.preventDefault(), { passive: false });
+  map.addEventListener("wheel", e => { e.preventDefault(); const [x, y] = loc(e); zoomAt(Math.exp(-e.deltaY * 0.0015), x, y); }, { passive: false });
+  cv.addEventListener("dblclick", e => { if (Date.now() < eatUntil) return; const [x, y] = loc(e); zoomAt(2, x, y); });
 
   // ---------- GPS 和指南針 ----------
   let watch = null, timer = null;
@@ -1595,9 +1766,12 @@
     else if (ds.npfrom != null && pop) setField("from", pop.p);
     else if (ds.npto != null && pop) setField("to", pop.p);
     else if (ds.npwc != null && pop) wcGo(pop.p, null);
-    else if (ds.nwc != null) setWC(!wcOn);
+    else if (ds.nchip) setFilt(filt === ds.nchip ? null : ds.nchip);
+    else if (ds.nhome != null) { const st = stayOf(tripDay()); if (st) setField("to", { place: st }); }
+    else if (ds.nfromclr != null) { from = ME; drawTop(); draw(); }
+    else if (ds.nhintx != null) hint(null);
     else if (ds.nwcgo != null) goNearestWC();
-    else if (ds.nme != null) { autoFit = false; const g = here(); if (!g) { toast(gpsErr || "還沒拿到你的位置"); return; } view.follow = true; if (view.s < 0.6) view.s = 1.4; view.x = gx(g.lon); view.y = gy(g.lat); draw(); }
+    else if (ds.nme != null) { autoFit = false; stopFling(); const g = here(); if (!g) { toast(gpsErr || "還沒拿到你的位置"); return; } view.follow = true; if (view.s < 0.6) view.s = 1.4; view.x = gx(g.lon); view.y = gy(g.lat); draw(); }
     else if (ds.ncomp != null) {
       if (!(await startCompass(true))) return;
       view.headUp = !view.headUp; t.classList.toggle("on", view.headUp);
@@ -1617,7 +1791,8 @@
     if (location.hash !== "#nav") location.hash = "#nav";
     try { await load(); } catch { $("nvpick").hidden = false; $("nvpick").innerHTML = `<div class="nvph"><button type="button" class="nvback" data-npback>‹ 返回</button><b>地圖</b></div>${gBtn(name || q, gurl)}`; return; }
     const r = q ? resolve(q, name) : null;
-    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) { from = ME; setField("to", r); }
+    // 從別頁的導航按鈕進來：結束時回到今天住的城市，不是上次看的地方
+    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) { from = ME; setField("to", r); browseView = null; }
     else {
       openPick("to");
       if (q && !gurl) { $("nvq").value = q; search(q); toast("離線地圖裡沒有這個地點，可以從清單選"); }
@@ -1633,8 +1808,9 @@
       setFrom: q => setField("from", q === "me" ? ME : (typeof q === "string" ? resolve(q) : q)),
       setTo: q => setField("to", typeof q === "string" ? resolve(q) : q),
       setWhen: (date, t) => { when = date ? { date, min: toMin(t) } : null; resetTrip(); stage = dest ? "compare" : "browse"; drawTop(); drawWhen(true); replan(); },
-      pickCard, tap: tapAt, longPress: longAt, data: () => D, get toilets() { return D?.wc || []; }, nearestWC: (lat, lon) => nearestWC({ lat, lon }), openNow, setWC, goNearestWC, hasWC, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan,
+      pickCard, tap: tapAt, longPress: longAt, data: () => D, get toilets() { return D?.wc || []; }, nearestWC: (lat, lon) => nearestWC({ lat, lon }), openNow, setWC, setFilt, get filt() { return filt; }, goNearestWC, hasWC, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan,
       fitPts, freeRect, fitRoute, gmapsLink, fmtM, tzTxt, setSheet, get autoFit() { return autoFit; }, get sheetOpen() { return sheetOpen; }, get topOpen() { return topOpen; },
+      get labels() { return placed.map(L => ({ t: L.t, pri: L.pri, r: L.r.map(v => Math.round(v)) })); }, get blocked() { return lastBlk.map(r => r.map(v => Math.round(v))); }, get gmode() { return gmode; }, get lastFling() { return lastFling; }, get browseView() { return browseView; }, endNav, draw: () => render(), todayPlaces, todayStops, toW: (sx, sy) => toW(sx, sy), w2s: (x, y) => toS(x, y, map.clientWidth, map.clientHeight),
       perf: () => { const t0 = performance.now(); render(); return performance.now() - t0; }
     }
   };
@@ -1693,13 +1869,13 @@
       document.body.classList.add("navpage");
       syncCls(); sizeSheet();
       load().then(() => {
-        if (!inited) { inited = true; homeView(); drawTop(); setWC(wcOn); }
+        if (!inited) { inited = true; homeView(); drawTop(); setFilt(filt); }
         status(); resize(); replan();
       }).catch(err => {
-        navStat = err?.message === "old"
+        navErr = navStat = err?.message === "old"
           ? "這支手機的瀏覽器太舊，打不開離線地圖（iPhone 要 iOS 16.4 以上）。"
           : "離線地圖還沒下載好：請在有網路時再打開這一頁一次。";
-        drawTop(); drawBrowse(); sheetOpen = true; $("navsheet").classList.add("open");
+        drawTop(); drawBrowse();
       });
       startGPS(); startCompass(false);
       clearInterval(timer); timer = setInterval(() => { if (stage !== "browse") replan(); }, 30000);

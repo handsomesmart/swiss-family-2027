@@ -774,7 +774,8 @@ body.navon .nvwrap{bottom:0}
 /* 地圖：手勢全部由程式處理，iPhone 長按不要跳出拷貝選單或放大鏡 */
 .navmap{position:relative;flex:1 0 200px;min-height:200px;overflow:hidden;background:#efe9df;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .navmap canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.navmap .navctl,.navmap .nvhint,.navmap .navpop{user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+/* 地圖上的按鈕、提示、小卡片也一樣：手指放在上面也能拖曳、雙指縮放（瀏覽器不要自己捲動或放大） */
+.navmap *{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 /* 上方：從／到 */
 .nvtop{flex:none;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.12);z-index:3}
 .nvft{display:flex;align-items:center;gap:8px}
@@ -794,6 +795,23 @@ body.navon .nvwrap{bottom:0}
 .nvdt{display:flex;gap:6px;flex:1 1 100%;min-width:0}
 .nvdt input{min-width:0;flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:17px;padding:4px 8px}
 .nvtop.one{padding-bottom:6px}
+/* 看地圖時：上面只有「要去哪裡？」搜尋列和一排分類標籤 */
+.nvtop.bro{padding-bottom:8px}
+.nvsearch{display:flex;align-items:center;gap:8px}
+.nvq{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;min-height:52px;padding:2px 18px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.nvq span{font-size:18px;font-weight:700;color:var(--soft);line-height:1.3}
+.nvq small{font-size:14px;font-weight:700;color:#2e8b57;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nvqx{flex:none;width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;font-weight:900;cursor:pointer}
+.nvchips{display:flex;gap:8px;margin:8px -10px 0;padding:0 10px;overflow-x:auto;touch-action:pan-x;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.nvchips::-webkit-scrollbar{display:none}
+.nvchip{flex:none;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:16px;font-weight:700;white-space:nowrap;cursor:pointer}
+.nvchip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.nvchip.go{border-color:#2e8b57;color:light-dark(#1f6b40,#9be0b4)}
+.nvchip.near{background:#2b6cb0;border-color:#2b6cb0;color:#fff}
+/* 看地圖時沒有資訊卡（讀不到地圖時才出現，寫原因） */
+.nvwrap.bro.noerr .navsheet{display:none}
+.nvattr{position:absolute;left:6px;bottom:4px;z-index:2;padding:0 5px;border-radius:5px;background:rgba(255,255,255,.65);color:#444;font-size:11px;line-height:1.5;pointer-events:none}
+.nvwrap:not(.bro) .nvattr,.nvwrap:not(.noerr) .nvattr{bottom:18px}
 .nvone{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:4px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .nvone span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px}
 .nvone small{font-size:15px;color:var(--soft)}
@@ -802,19 +820,19 @@ body.navon .nvwrap{bottom:0}
 .navctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-end;gap:10px;max-height:calc(100% - 34px);z-index:4}
 .navctl button{width:56px;height:56px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 3px 12px rgba(0,0,0,.25);font-size:22px;font-weight:700;cursor:pointer}
 .navctl button.on{background:var(--blue);color:#fff}
+.navctl button[hidden]{display:none}
+/* ＋／－ 合成一條直的 */
+.nvzoom{display:flex;flex-direction:column;border-radius:28px;background:var(--card);box-shadow:0 3px 12px rgba(0,0,0,.25);overflow:hidden}
+.nvzoom button{border-radius:0;box-shadow:none;background:none;height:52px}
+.nvzoom button+button{border-top:1px solid var(--line)}
 .nvhint{position:absolute;left:10px;right:78px;top:10px;z-index:4;display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:14px;background:#17324d;color:#fff;font-size:16px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .nvhint[hidden]{display:none}
 .nvhint span{flex:1}
 .nvhx{flex:none;min-height:44px;padding:0 14px;border-radius:12px;border:0;background:#fff;color:#17324d;font:inherit;font-weight:900;cursor:pointer}
 /* 點圖示、長按跳出的小卡片：外層不放大（對準圖示），內層卡片才放大 */
 .navpop{position:absolute;width:0;height:0;z-index:5}
-.navmap.popon .navctl,.navmap.popon .nvhint,.navmap.popon .nvwcgo{display:none}
+.navmap.popon .navctl,.navmap.popon .nvhint{display:none}
 /* 廁所 */
-.nvwcgo{position:absolute;left:10px;bottom:24px;z-index:4;min-height:56px;padding:0 18px;border-radius:999px;border:0;background:#2b6cb0;color:#fff;font:inherit;font-weight:900;font-size:18px;box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer}
-.nvwcgo[hidden]{display:none}
-html.big .nvwcgo{zoom:1.15}
-.nvwrap.popon .nvwcnote{display:none}
-.nvwcnote{margin:8px 0 0;font-size:14px;line-height:1.5;color:var(--soft)}
 .npwcl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:16px;line-height:1.45}
 .npbtns.one{grid-template-columns:1fr}
 .npsrc{display:block;margin-top:8px;font-size:13px;color:var(--soft)}
@@ -867,7 +885,7 @@ body:not(.navon) .navsheet{padding-bottom:10px}
 .nvback2{display:block;width:100%;border:0;background:none;padding:4px 0;font:inherit;font-size:15px;color:var(--soft);cursor:pointer}
 .nvback2 u{color:var(--blue);font-weight:700}
 /* 卡片打開時（比較交通方式、路線預覽）：右邊只留 ＋／－ */
-.nvwrap.cardon .navctl button:not([data-nzoom]),.nvwrap.cardon .nvwcgo{display:none}
+.nvwrap.cardon .navctl button:not([data-nzoom]){display:none}
 .navcard h4,.nvcards h4{margin:14px 0 4px;font-size:16px}
 .navg{margin:10px 0 0;font-size:15px}
 .navg a{color:var(--soft);font-weight:700}
