@@ -384,12 +384,28 @@
     });
     return (a.G = { off, to, wt, wy });
   };
-  // 吸附到最近的路段
-  const snap = (a, x, y) => {
-    let best = null, bd = Infinity;
+  // 吸附到最近的路段（400 公尺內）：先把路段放進 250 公尺的格子，只找附近幾格（區域很大也很快）
+  const SG = 250;
+  const snapGrid = a => {
+    if (a.SG) return a.SG;
+    const g = new Map(), put = (k, wi, i) => { let l = g.get(k); if (!l) g.set(k, l = []); l.push(wi, i); };
     for (let wi = 0; wi < a.W.length; wi++) {
       const ix = a.W[wi].ix;
       for (let i = 1; i < ix.length; i++) {
+        const u = ix[i - 1], v = ix[i], n = Math.max(1, Math.ceil(Math.hypot(a.x[v] - a.x[u], a.y[v] - a.y[u]) / (SG / 2)));
+        let pk = null;
+        for (let j = 0; j <= n; j++) { const k = Math.floor((a.x[u] + (a.x[v] - a.x[u]) * j / n) / SG) * 100003 + Math.floor((a.y[u] + (a.y[v] - a.y[u]) * j / n) / SG); if (k !== pk) { put(k, wi, i); pk = k; } }
+      }
+    }
+    return (a.SG = g);
+  };
+  const snap = (a, x, y) => {
+    let best = null, bd = Infinity;
+    const g = snapGrid(a), cx = Math.floor(x / SG), cy = Math.floor(y / SG), r = Math.ceil(400 / SG) + 1; // 多看一圈：線段每 125 公尺取一點，最近的點可能落在隔壁格
+    for (let gx_ = cx - r; gx_ <= cx + r; gx_++) for (let gy_ = cy - r; gy_ <= cy + r; gy_++) {
+      const l = g.get(gx_ * 100003 + gy_); if (!l) continue;
+      for (let q = 0; q < l.length; q += 2) {
+        const wi = l[q], i = l[q + 1], ix = a.W[wi].ix;
         const u = ix[i - 1], v = ix[i], x1 = a.x[u], y1 = a.y[u], dx = a.x[v] - x1, dy = a.y[v] - y1, L = dx * dx + dy * dy;
         let t = L ? ((x - x1) * dx + (y - y1) * dy) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
         const px = x1 + t * dx, py = y1 + t * dy, d = (px - x) ** 2 + (py - y) ** 2;
@@ -448,7 +464,7 @@
     const ck = `${o.lat.toFixed(5)},${o.lon.toFixed(5)}|${d.lat.toFixed(5)},${d.lon.toFixed(5)}`;
     if (wcache.has(ck)) return wcache.get(ck);
     let res = null;
-    const a = D.areas.find(x => inA(x, o) && inA(x, d));
+    const a = llD(o, d) <= 8000 ? D.areas.find(x => inA(x, o) && inA(x, d)) : null;
     if (a) {
       const s = snap(a, gx(o.lon) - a.ox, gy(o.lat) - a.oy), e = snap(a, gx(d.lon) - a.ox, gy(d.lat) - a.oy);
       if (s && e && s.d < 400 && e.d < 400) {
@@ -642,6 +658,7 @@
       <div class="navctl" id="navctl">
         <button type="button" data-nme aria-label="回到我的位置" title="回到我的位置">📍</button>
         <button type="button" data-ncomp aria-label="指南針：地圖跟著我轉" title="指南針" hidden>🧭</button>
+        <button type="button" data-nfull aria-label="全螢幕看地圖" title="全螢幕" aria-pressed="false"></button>
         <div class="nvzoom"><button type="button" data-nzoom="1" aria-label="放大">＋</button><button type="button" data-nzoom="-1" aria-label="縮小">－</button></div>
       </div>
       <div class="nvhint" id="nvhint" role="status" hidden></div>
@@ -790,7 +807,19 @@
   };
   // 卡片打開時（比較交通方式、路線預覽）：右邊只留 ＋／－，地圖自動縮放
   const cardMode = () => stage === "compare" || (stage === "go" && from !== ME && !started);
+  // 全螢幕看地圖：藏起搜尋列、資訊卡、底部選單（導航時上面的指示列留著）；換步驟或離開地圖頁就恢復
+  const FULL_ICON = { on: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>', off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' };
+  let full = false, fullStage = null;
+  const setFull = on => {
+    full = !!on; fullStage = full ? stage : null;
+    $("nvwrap").classList.toggle("full", full);
+    document.body.classList.toggle("navfull", full && location.hash === "#nav");
+    const b = $("navctl").querySelector("[data-nfull]");
+    b.innerHTML = full ? FULL_ICON.on : FULL_ICON.off; b.setAttribute("aria-pressed", full); b.setAttribute("aria-label", full ? "離開全螢幕" : "全螢幕看地圖"); b.title = full ? "離開全螢幕" : "全螢幕";
+    resize(); draw();
+  };
   const syncCls = () => {
+    if (full && stage !== fullStage) setFull(false);
     document.body.classList.toggle("navon", stage !== "browse" && location.hash === "#nav");
     drawWhen();
     $("nvwrap").classList.toggle("cardon", cardMode());
@@ -1204,7 +1233,7 @@
   const ymd = s => { const [y, m, d] = String(s || "").split("-").map(Number); return y ? `${y}年${m}月${d}日` : "○年○月○日"; };
   const WCNOTE = () => `廁所資料來自 OpenStreetMap（${ymd(D?.toiletsAt)}下載），可能不完整。瑞士車站的廁所大多要付費（約 CHF 1–1.50），很多可以刷卡或用手機付款`;
   // 這一帶有沒有存廁所資料（只有事先存好的瑞士地圖區域有；台灣示範、即時下載的地方沒有）
-  const hasWC = p => !!(D?.wc?.length && p && D.areas.some(a => !a.live && inA(a, p)));
+  const hasWC = p => !!(D?.wc?.length && p && D.areas.some(a => !a.live && !a.ride && inA(a, p)));
   const viewCenter = () => { const [x, y] = toW(map.clientWidth / 2, map.clientHeight / 2); return wll(x, y); };
   const wcState = w => { const o = openNow(w.hrs); return o === true ? "現在開著" : o === false ? "現在關著" : "不確定有沒有開"; };
   // 最近的廁所：2 公里內，跳過確定關著的；確定開著的優先，除非不確定的那間近 150 公尺以上
@@ -1310,17 +1339,89 @@
   let raf = 0, hits = [];
   const draw = () => { if (!raf) raf = requestAnimationFrame(render); };
   const PAL = {
-    light: { bg: "#efe9df", water: "#a9cfe0", cas: "#cbbfae", major: "#f6d08d", minor: "#ffffff", ped: "#f1e6f3", foot: "#b0806b", rail: "#777", air: "#555", text: "#2f3a44", halo: "rgba(255,255,255,.92)", route: "#1f6fe0", stop: "#17324d", dest: "#d23a2c", mk: "#ffffff" },
-    dark: { bg: "#18222d", water: "#1f4057", cas: "#0d141b", major: "#7a6236", minor: "#3c4a59", ped: "#4a3d55", foot: "#9a7a68", rail: "#8a8f96", air: "#a0a0a0", text: "#e3e9ee", halo: "rgba(10,16,22,.9)", route: "#5aa2ff", stop: "#9cc3ea", dest: "#ff7a68", mk: "#22303e" }
+    light: { bg: "#efe9df", water: "#a9cfe0", cas: "#cbbfae", major: "#f6d08d", minor: "#ffffff", ped: "#f1e6f3", foot: "#b0806b", rail: "#777", air: "#555", text: "#2f3a44", halo: "rgba(255,255,255,.92)", route: "#1f6fe0", stop: "#17324d", dest: "#d23a2c", mk: "#ffffff", ovm: "#e8a24a", ovr: "#f2cf8a" },
+    dark: { bg: "#18222d", water: "#1f4057", cas: "#0d141b", major: "#7a6236", minor: "#3c4a59", ped: "#4a3d55", foot: "#9a7a68", rail: "#8a8f96", air: "#a0a0a0", text: "#e3e9ee", halo: "rgba(10,16,22,.9)", route: "#5aa2ff", stop: "#9cc3ea", dest: "#ff7a68", mk: "#22303e", ovm: "#9a6a2a", ovr: "#6b5a3a" }
   };
   const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
   const RW = [9, 7, 5.5, 5, 1.6, 1.6]; // 各類道路寬度（公尺）
+  // 地圖切成小格（區域很大時只畫看得到的格子，拖曳才順）：每格每一種線一個 Path2D
+  //  很長的線段先切成不超過一格長的小段，每一小段放進它中點所在的格子
+  const tiler = cs => {
+    const cells = new Map();
+    const get = (cx, cy) => { const k = (cx + 5000) * 10000 + cy + 5000; let c = cells.get(k); if (!c) { c = { cx, cy, p: {} }; cells.set(k, c); } return c; };
+    // 加一條線：pts 是 [x0,y0,x1,y1,…]（或用 ix 取 X、Y 的索引）
+    const add = (layer, n, px, py) => {
+      let path = null, pk = NaN;
+      for (let i = 1; i < n; i++) {
+        const x0 = px(i - 1), y0 = py(i - 1), x1 = px(i), y1 = py(i);
+        const m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / cs));
+        for (let j = 0; j < m; j++) {
+          const ax = x0 + (x1 - x0) * j / m, ay = y0 + (y1 - y0) * j / m, bx = x0 + (x1 - x0) * (j + 1) / m, by = y0 + (y1 - y0) * (j + 1) / m;
+          const cx = Math.floor((ax + bx) / 2 / cs), cy = Math.floor((ay + by) / 2 / cs), k = cx * 100003 + cy;
+          if (k !== pk) { const c = get(cx, cy); path = c.p[layer] || (c.p[layer] = new Path2D()); path.moveTo(ax, ay); pk = k; }
+          path.lineTo(bx, by);
+        }
+      }
+    };
+    // 看得到的格子（cx, cy 是這組格子自己的座標）
+    const vis = (lx, ly, r) => { const out = [], x0 = Math.floor((lx - r) / cs), x1 = Math.floor((lx + r) / cs), y0 = Math.floor((ly - r) / cs), y1 = Math.floor((ly + r) / cs); for (const c of cells.values()) if (c.cx >= x0 && c.cx <= x1 && c.cy >= y0 && c.cy <= y1) out.push(c); return out; };
+    return { add, vis, cells };
+  };
+  const strokeCells = (cells, layer) => { for (const c of cells) { const p = c.p[layer]; if (p) ctx2.stroke(p); } };
+  let ctx2 = null;
   const paths = a => {
     if (a.P) return a.P;
-    const roads = Array.from({ length: 6 }, () => new Path2D());
-    for (const w of a.W) { const p = roads[w.c], ix = w.ix; p.moveTo(a.x[ix[0]], a.y[ix[0]]); for (let i = 1; i < ix.length; i++) p.lineTo(a.x[ix[i]], a.y[ix[i]]); }
-    const pl = (list, close) => { const p = new Path2D(); for (const o of list) { p.moveTo(o[0], o[1]); for (let i = 2; i < o.length; i += 2) p.lineTo(o[i], o[i + 1]); if (close) p.closePath(); } return p; };
-    return (a.P = { roads, rail: pl(a.L.rail), air: pl(a.L.air), river: pl(a.L.river), water: pl(a.L.water, true) });
+    const T = tiler(1000);
+    for (const w of a.W) { const ix = w.ix; T.add("r" + w.c, ix.length, i => a.x[ix[i]], i => a.y[ix[i]]); }
+    for (const k of ["rail", "air", "river"]) for (const o of a.L[k]) T.add(k, o.length / 2, i => o[2 * i], i => o[2 * i + 1]);
+    const water = new Path2D(); for (const o of a.L.water) { water.moveTo(o[0], o[1]); for (let i = 2; i < o.length; i += 2) water.lineTo(o[i], o[i + 1]); water.closePath(); }
+    return (a.P = { T, water });
+  };
+  // 全瑞士總覽：主要道路、鐵路、河（切成 20 公里的格子）、湖、城鎮名稱
+  const ovPaths = () => {
+    if (!D?.ov) return null;
+    if (D.ovP) return D.ovP;
+    const ox = gx(8.2), oy = gy(46.8);
+    const L = arr => { const q = decode(arr), o = new Float64Array(q.length); for (let i = 0; i < q.length; i += 2) { o[i] = gx(q[i + 1]) - ox; o[i + 1] = gy(q[i]) - oy; } return o; };
+    // 一份完整的、一份縮很小時用的簡化版（ov.c）
+    const build = (ov, cs) => {
+      const T = tiler(cs);
+      for (const [c, arr] of ov.roads) { const o = L(arr); T.add("r" + c, o.length / 2, i => o[2 * i], i => o[2 * i + 1]); }
+      for (const arr of ov.rail) { const o = L(arr); T.add("rail", o.length / 2, i => o[2 * i], i => o[2 * i + 1]); }
+      for (const arr of ov.river) { const o = L(arr); T.add("river", o.length / 2, i => o[2 * i], i => o[2 * i + 1]); }
+      const water = new Path2D(); for (const arr of ov.water) { const o = L(arr); water.moveTo(o[0], o[1]); for (let i = 2; i < o.length; i += 2) water.lineTo(o[i], o[i + 1]); water.closePath(); }
+      return { T, water };
+    };
+    const full = build(D.ov, 20000), lite = D.ov.c ? build(D.ov.c, 100000) : full;
+    const towns = D.ov.towns.map(([n, la, lo, c]) => ({ n, x: gx(lo / 1e5), y: gy(la / 1e5), c }));
+    return (D.ovP = { ox, oy, full, lite, towns });
+  };
+  // 總覽的底圖
+  let ovC = null, ovS = 0, ovSAt = 0, ovT = 0;
+  const ovStroke = (c, OV, OL, P, s, rv, setT) => {
+    const [lx, ly] = setT(OV.ox, OV.oy), cells = OL.T.vis(lx, ly, rv);
+    const st = (color, px) => { c.strokeStyle = color; c.lineWidth = px / s; c.setLineDash([]); };
+    c.lineCap = "round"; c.lineJoin = "round"; ctx2 = c;
+    st(P.water, 1.4); strokeCells(cells, "river");
+    st(P.ovr, 1.3); strokeCells(cells, "r1");
+    st(P.ovm, 2.2); strokeCells(cells, "r0");
+    st(P.rail, 1.3); strokeCells(cells, "rail");
+  };
+  const ovRender = (OV, OL, P, W, H, dpr, s, dk) => {
+    const pr = Math.min(dpr, 2), px = Math.round(W * 0.3), py = Math.round(H * 0.3), CW = W + 2 * px, CH = H + 2 * py;
+    const cv2 = ovC?.cv || document.createElement("canvas");
+    if (cv2.width !== Math.round(CW * pr) || cv2.height !== Math.round(CH * pr)) { cv2.width = Math.round(CW * pr); cv2.height = Math.round(CH * pr); }
+    const c = cv2.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv2.width, cv2.height);
+    const setT = (ox, oy) => { const lx = view.x - ox, ly = view.y - oy; c.setTransform(pr * s, 0, 0, -pr * s, pr * (CW / 2 - s * lx), pr * (CH / 2 + s * ly)); return [lx, ly]; };
+    ovStroke(c, OV, OL, P, s, Math.hypot(CW, CH) / 2 / s, setT);
+    setT(OV.ox, OV.oy); c.fillStyle = P.water; c.fill(OL.water);
+    return { cv: cv2, s, x: view.x, y: view.y, px, py, CW, CH, W, H, dk, OL };
+  };
+  // 放大縮小後的底圖還蓋得住整個畫面
+  const ovCovers = (C, W, H) => { const k = view.s / C.s, sx = W / 2 + view.s * (C.x - view.x), sy = H / 2 - view.s * (C.y - view.y); return sx - k * C.CW / 2 <= 0 && sx + k * C.CW / 2 >= W && sy - k * C.CH / 2 <= 0 && sy + k * C.CH / 2 >= H; };
+  const ovBlit = (ctx, C, W, H, dpr) => {
+    const k = view.s / C.s, sx = W / 2 + view.s * (C.x - view.x), sy = H / 2 - view.s * (C.y - view.y);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.drawImage(C.cv, sx - k * C.CW / 2, sy - k * C.CH / 2, k * C.CW, k * C.CH);
   };
   const toS = (x, y, W, H) => { const c = Math.cos(view.rot), s = Math.sin(view.rot), dx = x - view.x, dy = y - view.y; return [W / 2 + view.s * (dx * c - dy * s), H / 2 - view.s * (dx * s + dy * c)]; };
   const toW = (sx, sy) => { const W = map.clientWidth, H = map.clientHeight, c = Math.cos(view.rot), s = Math.sin(view.rot), rx = (sx - W / 2) / view.s, ry = -(sy - H / 2) / view.s; return [view.x + rx * c + ry * s, view.y - rx * s + ry * c]; };
@@ -1364,20 +1465,37 @@
     //  （湖泊只有存起來的城市範圍才有，縮小後會被切成直線或只剩小點，所以也不畫）
     const lowZ = s < (window.__lowZ ?? 0.06); // __lowZ：只給效能測試用（設 0 模擬改之前照樣畫街道）
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    if (!lowZ) for (const a of D.areas) {
-      if (a.gb[2] < view.x - rv || a.gb[0] > view.x + rv || a.gb[3] < view.y - rv || a.gb[1] > view.y + rv) continue;
-      const lx = view.x - a.ox, ly = view.y - a.oy;
-      const A = s * c, B = -s * sn, C = -s * sn, Dd = -s * c;
-      ctx.setTransform(dpr * A, dpr * B, dpr * C, dpr * Dd, dpr * (W / 2 - (A * lx + C * ly)), dpr * (H / 2 - (B * lx + Dd * ly)));
-      const p = paths(a);
-      const st = (path, color, px, dash) => { ctx.strokeStyle = color; ctx.lineWidth = px / s; ctx.setLineDash(dash ? dash.map(v => v / s) : []); ctx.stroke(path); };
+    ctx2 = ctx;
+    // 換到某個原點的座標（區域、總覽各有自己的原點，數字小才精準）
+    const setT = (ox, oy) => { const lx = view.x - ox, ly = view.y - oy, A = s * c, B = -s * sn, C = -s * sn, Dd = -s * c; ctx.setTransform(dpr * A, dpr * B, dpr * C, dpr * Dd, dpr * (W / 2 - (A * lx + C * ly)), dpr * (H / 2 - (B * lx + Dd * ly))); return [lx, ly]; };
+    const st = (color, px, dash) => { ctx.strokeStyle = color; ctx.lineWidth = px / s; ctx.setLineDash(dash ? dash.map(v => v / s) : []); };
+    const OV = ovPaths(), visA = lowZ ? [] : D.areas.filter(a => !(a.gb[2] < view.x - rv || a.gb[0] > view.x + rv || a.gb[3] < view.y - rv || a.gb[1] > view.y + rv));
+    // 總覽：主要道路、鐵路、河（存好街道的區域等一下會蓋掉，換成詳細的）
+    // 一點超過約 80 公尺時用簡化版
+    const OL = OV && (s < 0.012 ? OV.lite : OV.full);
+    if (OV) {
+      // 總覽先畫在一張比畫面大一點的底圖上：拖曳時只要移動底圖；縮放中先放大縮小底圖，停下來才重畫
+      if (s !== ovS) { ovS = s; ovSAt = performance.now(); }
+      const dk = isDark(), C = ovC, same = C && C.dk === dk && C.W === W && C.H === H && C.OL === OL;
+      if (view.rot === 0 && same && C.s === s && Math.abs(view.x - C.x) * s < C.px && Math.abs(view.y - C.y) * s < C.py) ovBlit(ctx, C, W, H, dpr);
+      else if (view.rot === 0 && same && performance.now() - ovSAt < 200 && s / C.s < 2.5 && ovCovers(C, W, H)) { ovBlit(ctx, C, W, H, dpr); clearTimeout(ovT); ovT = setTimeout(draw, 220); }
+      else if (view.rot === 0) { ovC = ovRender(OV, OL, P, W, H, dpr, s, dk); ovBlit(ctx, ovC, W, H, dpr); }
+      else ovStroke(ctx, OV, OL, P, s, rv, setT);
+      ctx2 = ctx;
+      for (const a of visA) { setT(a.ox, a.oy); ctx.fillStyle = P.bg; ctx.fillRect(a.gb[0] - a.ox, a.gb[1] - a.oy, a.gb[2] - a.gb[0], a.gb[3] - a.gb[1]); }
+      // 湖再畫一次蓋在區域底色上（完整的形狀，存好的區域邊緣才不會被切成直線）；底圖已經有湖了
+      if (visA.length || view.rot !== 0) { setT(OV.ox, OV.oy); ctx.fillStyle = P.water; ctx.fill(OL.water); }
+    }
+    for (const a of visA) {
+      const [lx, ly] = setT(a.ox, a.oy);
+      const p = paths(a), cells = p.T.vis(lx, ly, rv);
       ctx.fillStyle = P.water; ctx.fill(p.water);
-      st(p.river, P.water, Math.max(3, 12 * s));
-      if (s > 0.25) { st(p.roads[4], P.foot, Math.max(1.2, RW[4] * s), [3, 3]); st(p.roads[5], P.foot, Math.max(1.6, RW[5] * s), [1.5, 2]); }
-      for (let k = 3; k >= 0; k--) if (k < 2 || s > 0.18) st(p.roads[k], P.cas, Math.max(k < 2 ? 2.2 : 1.6, RW[k] * s) + 1.6);
-      for (let k = 3; k >= 0; k--) if (k < 2 || s > 0.18) st(p.roads[k], k === 0 ? P.major : k === 3 ? P.ped : P.minor, Math.max(k < 2 ? 1.6 : 1, RW[k] * s));
-      st(p.rail, P.rail, 2.2, [7, 4]);
-      st(p.air, P.air, 1.5, [2, 3]);
+      st(P.water, Math.max(3, 12 * s)); strokeCells(cells, "river");
+      if (s > 0.25) { st(P.foot, Math.max(1.2, RW[4] * s), [3, 3]); strokeCells(cells, "r4"); st(P.foot, Math.max(1.6, RW[5] * s), [1.5, 2]); strokeCells(cells, "r5"); }
+      for (let k = 3; k >= 0; k--) if (k < 2 || s > 0.18) { st(P.cas, Math.max(k < 2 ? 2.2 : 1.6, RW[k] * s) + 1.6); strokeCells(cells, "r" + k); }
+      for (let k = 3; k >= 0; k--) if (k < 2 || s > 0.18) { st(k === 0 ? P.major : k === 3 ? P.ped : P.minor, Math.max(k < 2 ? 1.6 : 1, RW[k] * s)); strokeCells(cells, "r" + k); }
+      st(P.rail, 2.2, [7, 4]); strokeCells(cells, "rail");
+      st(P.air, 1.5, [2, 3]); strokeCells(cells, "air");
     }
     ctx.setLineDash([]);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1468,6 +1586,8 @@
       if (kind !== "other" || s >= 2.5) lab(pri, short(st.n), 12, big ? "#6d3fd6" : P.stop, true, [[x, y - r - 9], [x, y + r + 9]]);
       hits.push({ x, y, r: 16, p: { id: "s" + st.id, n: st.n, lat: st.lat, lon: st.lon, k: "station" } });
     };
+    // 城鎮名稱（總覽）：縮小時才寫；縮很小只寫城市
+    if (OV && s < 0.3) for (const t of OV.towns) { if (!t.c && s < 0.008) continue; const [x, y] = S2(t.x, t.y); if (!inV(x, y, 0)) continue; lab(5, t.n, t.c ? 13 : 12, P.text, !!t.c, [[x, y]]); }
     for (const st of rst) addStop(st, "route");
     if (!f || f === "today") for (const id of tSt) addStop(D.stops[id], "today");
     if (!f && s >= 0.6) for (const st of Object.values(D.stops)) addStop(st, "other");
@@ -1778,6 +1898,7 @@
       if (view.headUp) { view.follow = true; setTimeout(() => { if (!gotHead) toast("這支手機讀不到指南針，地圖維持北方朝上"); }, 3000); }
       draw();
     }
+    else if (ds.nfull != null) setFull(!full);
     else if (ds.nzoom) zoomAt(ds.nzoom === "1" ? 1.6 : 1 / 1.6, map.clientWidth / 2, map.clientHeight / 2);
   });
 
@@ -1810,7 +1931,8 @@
       setWhen: (date, t) => { when = date ? { date, min: toMin(t) } : null; resetTrip(); stage = dest ? "compare" : "browse"; drawTop(); drawWhen(true); replan(); },
       pickCard, tap: tapAt, longPress: longAt, data: () => D, get toilets() { return D?.wc || []; }, nearestWC: (lat, lon) => nearestWC({ lat, lon }), openNow, setWC, setFilt, get filt() { return filt; }, goNearestWC, hasWC, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan,
       fitPts, freeRect, fitRoute, gmapsLink, fmtM, tzTxt, setSheet, get autoFit() { return autoFit; }, get sheetOpen() { return sheetOpen; }, get topOpen() { return topOpen; },
-      get labels() { return placed.map(L => ({ t: L.t, pri: L.pri, r: L.r.map(v => Math.round(v)) })); }, get blocked() { return lastBlk.map(r => r.map(v => Math.round(v))); }, get gmode() { return gmode; }, get lastFling() { return lastFling; }, get browseView() { return browseView; }, endNav, draw: () => render(), todayPlaces, todayStops, toW: (sx, sy) => toW(sx, sy), w2s: (x, y) => toS(x, y, map.clientWidth, map.clientHeight),
+      get labels() { return placed.map(L => ({ t: L.t, pri: L.pri, r: L.r.map(v => Math.round(v)) })); }, get blocked() { return lastBlk.map(r => r.map(v => Math.round(v))); }, get gmode() { return gmode; }, get lastFling() { return lastFling; }, get browseView() { return browseView; }, endNav, draw: () => render(), todayPlaces, todayStops, snap, areaAt, toW: (sx, sy) => toW(sx, sy), w2s: (x, y) => toS(x, y, map.clientWidth, map.clientHeight),
+      setFull, get full() { return full; },
       perf: () => { const t0 = performance.now(); render(); return performance.now() - t0; }
     }
   };
@@ -1869,7 +1991,7 @@
       document.body.classList.add("navpage");
       syncCls(); sizeSheet();
       load().then(() => {
-        if (!inited) { inited = true; homeView(); drawTop(); setFilt(filt); }
+        if (!inited) { inited = true; homeView(); drawTop(); setFilt(filt); setFull(false); }
         status(); resize(); replan();
       }).catch(err => {
         navErr = navStat = err?.message === "old"
@@ -1879,7 +2001,7 @@
       });
       startGPS(); startCompass(false);
       clearInterval(timer); timer = setInterval(() => { if (stage !== "browse") replan(); }, 30000);
-    } else { stopGPS(); stopCompass(); clearInterval(timer); document.body.classList.remove("navon", "navpage", "nvpicking"); }
+    } else { stopGPS(); stopCompass(); clearInterval(timer); document.body.classList.remove("navon", "navpage", "nvpicking"); if (full) setFull(false); }
   };
   addEventListener("hashchange", onShow);
   onShow();
