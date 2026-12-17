@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=mxr7qhgy">
+<link rel="stylesheet" href="style.css?v=mxrgi52i">
 </head>
 <body>
 
@@ -209,6 +209,17 @@
         <li>可以在資料夾裡建「2/9 Zermatt」這種日期資料夾，比較好找。</li>
       </ol>
       <p class="note">知道這個連結的人都能上傳和刪除照片，請只分享給家人。</p>
+    </div>
+    <div class="box">
+      <h3>AI 修圖</h3>
+      <p class="note" style="margin:0 0 12px">選一張人像或風景照，自動調好亮度、色彩和清晰度，再存回手機。照片只在這支手機上處理。</p>
+      <div class="two">
+        <label class="btn big" for="fxpick">選照片</label>
+        <label class="btn big ghost" for="fxcam">拍照</label>
+      </div>
+      <input id="fxpick" type="file" accept="image/*" hidden>
+      <input id="fxcam" type="file" accept="image/*" capture="environment" hidden>
+      <div id="fxout"></div>
     </div>
   </div>
 </section>
@@ -445,6 +456,6 @@
   <a href="https://claude.ai/new" target="_blank" rel="noopener" class="claude" aria-label="打開 Claude"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg>Claude</a>
 </nav>
 
-<script src="gate.js?v=mxr7qhgy"></script>
+<script src="gate.js?v=mxrgi52i"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@
   // 版本號（打包時寫在 index.html 的 gate.js?v=…）：每個檔案都帶同一個版本，手機才不會新舊檔案混用
   const VER = (/[?&]v=(\w+)/.exec(document.currentScript?.src || "") || [])[1];
   const vq = f => VER ? f + "?v=" + VER : f;
-  const SCRIPTS = ["app.js", "voice-data.js", "translate.js", "food.js", "game.js", "extras.js", "plan.js", "fun.js", "nav.js", "ledger.js"];
+  const SCRIPTS = ["app.js", "voice-data.js", "translate.js", "food.js", "game.js", "extras.js", "plan.js", "fun.js", "nav.js", "photofix.js", "ledger.js"];
   // 離線快取：有網路時打開過一次，之後沒網路（飛機上、山上）也能開
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   const b64 = { to: u => btoa(String.fromCharCode(...u)), from: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
