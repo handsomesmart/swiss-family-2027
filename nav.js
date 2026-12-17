@@ -38,8 +38,52 @@
   const norm = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const fmtD = m => m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} 公尺` : `${(m / 1000).toFixed(1)} 公里`;
   const fmtM = m => m < 1.5 ? "1 分鐘內" : `${Math.round(m)} 分鐘`;
-  const ICON = { stay: "🏠", station: "🚉", item: "📍", town: "🏘️", do: "🎯", eat: "🍴", buy: "🎁", dine: "🍽️", pin: "📍" };
-  const KIND = { stay: "住宿", station: "車站", item: "行程", town: "城鎮", do: "推薦做", eat: "推薦吃", buy: "伴手禮", dine: "餐廳" };
+  const ICON = { stay: "🏠", station: "🚉", item: "📍", town: "🏘️", do: "🎯", eat: "🍴", buy: "🎁", dine: "🍽️", pin: "📍", wc: "🚻" };
+  const KIND = { stay: "住宿", station: "車站", item: "行程", town: "城鎮", do: "推薦做", eat: "推薦吃", buy: "伴手禮", dine: "餐廳", wc: "廁所" };
+
+  // ---------- 開放時間（OpenStreetMap 的 opening_hours）：true 開著、false 關著、null 不確定 ----------
+  //  看得懂：24/7、星期（Mo-Fr、Sa,Su）、月份（Nov-Mar）、時段（含跨午夜 17:30-00:30）、off/closed。
+  //  PH（國定假日）：旅行期間（2 月）瑞士沒有全國性的國定假日，只有 PH 的規則略過。
+  //  sunrise、週數、「+」等其他寫法一律回答「不確定」，不亂猜。
+  const DW = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const rangeList = (s, names) => {
+    const out = new Set();
+    for (const part of s.split(",")) {
+      const [a, b] = part.split("-"), i = names.indexOf(a), j = b == null ? i : names.indexOf(b);
+      if (i < 0 || j < 0) return null;
+      for (let k = i; ; k = (k + 1) % names.length) { out.add(k); if (k === j) break; }
+    }
+    return out;
+  };
+  const openNow = (str, z = swissNow()) => {
+    const s = String(str || "").trim();
+    if (!s) return null;
+    if (s === "24/7") return true;
+    const sched = Array(7).fill(null), month = +z.key.slice(5, 7) - 1;
+    let lastDays = null;
+    for (const rule of s.split(/\s*;\s*/).filter(Boolean)) {
+      let toks = rule.replace(/:\s/, " ").trim().split(/\s+/), months = null, days = null, onlyPH = false;
+      if (/^[A-Z][a-z]{2}(-[A-Z][a-z]{2})?(,[A-Z][a-z]{2}(-[A-Z][a-z]{2})?)*:?$/.test(toks[0]) && MON.includes(toks[0].slice(0, 3))) { months = rangeList(toks.shift().replace(/:$/, ""), MON); if (!months) return null; }
+      if (toks[0] && /^(Mo|Tu|We|Th|Fr|Sa|Su|PH)/.test(toks[0])) {
+        const t = toks.shift().replace(/:$/, "").split(",").filter(x => x !== "PH").join(",");
+        if (!t) onlyPH = true; else { days = rangeList(t, DW); if (!days) return null; }
+      }
+      const rest = toks.join(" ").replace(/\s*,\s*/g, ",");
+      let ranges;
+      if (/^(off|closed)$/.test(rest)) ranges = [];
+      else if (rest === "24/7" || rest === "00:00-24:00") ranges = [[0, 1440]];
+      else if (/^\d\d?:\d\d-\d\d?:\d\d(,\d\d?:\d\d-\d\d?:\d\d)*$/.test(rest)) ranges = rest.split(",").map(r => { const [a, b] = r.split("-").map(toMin); return [a, b <= a ? b + 1440 : b]; });
+      else return null;
+      if (onlyPH || (months && !months.has(month))) continue;
+      // 常見的寫法錯誤：「Mo-Fr 11:30-14:00; 17:30-00:30」第二段沒寫星期，其實是同一天的第二個時段
+      if (!days && !months && lastDays && ranges.length) { for (const d of lastDays) sched[d] = [...(sched[d] || []), ...ranges]; continue; }
+      const ds = days || new Set([0, 1, 2, 3, 4, 5, 6]);
+      for (const d of ds) sched[d] = ranges;
+      lastDays = days;
+    }
+    const today = sched[z.dow] || [], yest = sched[(z.dow + 6) % 7] || [];
+    return today.some(([a, b]) => z.min >= a && z.min < b) || yest.some(([a, b]) => b > 1440 && z.min < b - 1440);
+  };
 
   // ============================================================
   //  讀資料
@@ -76,6 +120,16 @@
     d.qmap = new Map();
     for (const p of d.places) for (const q of p.q) { const k = norm(q); if (k && !d.qmap.has(k)) d.qmap.set(k, p); }
     d.tk = Object.entries(d.transit).map(([k, list]) => { const [date, A, B] = k.split("|"); return { date, A, B, list }; });
+    // 廁所：[Δ緯度E5, Δ經度E5, 旗標, 開放時間索引, 名稱索引]（見 tools/build-offline-nav.js）
+    d.wc = [];
+    if (d.toilets) {
+      const { pts, hrs, names } = d.toilets; let la = 0, lo = 0;
+      for (let i = 0; i < pts.length; i += 5) {
+        la += pts[i]; lo += pts[i + 1]; const f = pts[i + 2], lat = la / 1e5, lon = lo / 1e5;
+        d.wc.push({ lat, lon, x: gx(lon), y: gy(lat), k: "wc", fee: f & 3, whl: f >> 2 & 3, chg: f >> 4 & 3, stn: f >> 6 & 1, cus: f >> 7 & 1, hrs: pts[i + 3] >= 0 ? hrs[pts[i + 3]] : "", name: pts[i + 4] >= 0 ? names[pts[i + 4]] : "" });
+      }
+      d.wc.forEach((w, i) => { w.id = "wc" + i; w.n = w.name || "公共廁所"; });
+    }
     return d;
   };
   const prepArea = a => {
@@ -557,12 +611,14 @@
         <canvas id="navcv" aria-label="地圖：可以拖曳、縮放；點圖示看介紹，長按地圖可以選位置"></canvas>
         <div class="navpop" id="navpop" hidden></div>
       <div class="navctl" id="navctl">
+        <button type="button" data-nwc aria-label="顯示廁所" aria-pressed="false" title="廁所">🚻</button>
         <button type="button" data-nme aria-label="回到我的位置" title="回到我的位置">📍</button>
         <button type="button" data-ncomp aria-label="指南針：地圖跟著我轉" title="指南針">🧭</button>
         <button type="button" data-nzoom="1" aria-label="放大">＋</button>
         <button type="button" data-nzoom="-1" aria-label="縮小">－</button>
       </div>
       <div class="nvhint" id="nvhint" role="status" hidden></div>
+      <button type="button" class="nvwcgo" id="nvwcgo" data-nwcgo hidden>🚻 最近的廁所</button>
       </div>
       <div class="navsheet" id="navsheet">
         <button type="button" class="navgrab" data-nsheet aria-label="展開或收起詳細資訊"><i></i></button>
@@ -579,6 +635,7 @@
   let from = ME, dest = null, when = null, stage = "browse", started = false, chosen = null, sel = null, cards = null;
   let plan = null, riding = null, me = null, heading = null, lastPlan = 0, pop = null, pickField = null, mapPick = null;
   let gpsErr = "", sheetOpen = false, lastMode = "", atStart = false;
+  let wcOn = !!(S.store ? S.store.get("swiss27-wc", false) : false);
   const view = { x: gx(8.3), y: gy(47.05), s: 0.35, rot: 0, follow: false, headUp: false };
   const here = () => (me && me.acc < 2000 ? me : null);           // 真正的 GPS 位置
   const origin = () => (from === ME ? here() : from);              // 路線的起點
@@ -830,7 +887,7 @@
   let navStat = "";
   const drawBrowse = () => {
     $("navban").innerHTML = "";
-    sheet(`<div class="nsrow nvb" data-nsheet><div class="nst wide"><b>🗺️ 地圖</b><small>點圖示看介紹・長按地圖可以選位置</small></div><button type="button" class="ngo" data-nfield="to">要去哪裡？</button></div>`,
+    sheet(`<div class="nsrow nvb" data-nsheet><div class="nst wide"><b>🗺️ 地圖</b><small>點圖示看介紹・長按地圖可以選位置</small></div><button type="button" class="ngo" data-nfield="to">要去哪裡？</button></div>${wcOn ? `<p class="nvwcnote">${WCNOTE()}</p>` : ""}`,
       `<p class="navst">${esc(navStat || "讀取離線地圖中…")}</p>
        <p class="note">上面選「從」和「到」，會先比較走路和搭車要多久、多少錢，選好再開始導航。沒有網路也能用：街道地圖、走路路線和事先存好的班次都在手機裡。</p>${FOOT}`);
   };
@@ -980,9 +1037,78 @@
   };
   const laterArea = () => { clearTimeout(areaT); areaT = setTimeout(checkArea, 800); };
 
+  // ---------- 廁所 ----------
+  const ymd = s => { const [y, m, d] = String(s || "").split("-").map(Number); return y ? `${y}年${m}月${d}日` : "○年○月○日"; };
+  const WCNOTE = () => `廁所資料來自 OpenStreetMap（${ymd(D?.toiletsAt)}下載），可能不完整。瑞士車站的廁所大多要付費（約 CHF 1–1.50），很多可以刷卡或用手機付款`;
+  // 這一帶有沒有存廁所資料（只有事先存好的瑞士地圖區域有；台灣示範、即時下載的地方沒有）
+  const hasWC = p => !!(D?.wc?.length && p && D.areas.some(a => !a.live && inA(a, p)));
+  const viewCenter = () => { const [x, y] = toW(map.clientWidth / 2, map.clientHeight / 2); return wll(x, y); };
+  const wcState = w => { const o = openNow(w.hrs); return o === true ? "現在開著" : o === false ? "現在關著" : "不確定有沒有開"; };
+  // 最近的廁所：2 公里內，跳過確定關著的；確定開著的優先，除非不確定的那間近 150 公尺以上
+  const nearestWC = o => {
+    if (!D?.wc?.length || !o) return null;
+    const z = swissNow();
+    let c = D.wc.map(w => ({ w, d: llD(o, w), open: openNow(w.hrs, z) })).filter(x => x.d <= 2000 && x.open !== false).sort((a, b) => a.d - b.d).slice(0, 10);
+    if (!c.length) return null;
+    // 有街道地圖就用走路距離比
+    for (const x of c) { const r = walkRoute(o, x.w); if (r) x.d = r.len; }
+    c.sort((a, b) => a.d - b.d);
+    const op = c.find(x => x.open === true), un = c.find(x => x.open == null);
+    const best = op && (!un || un.d >= op.d - 150) ? op : un || op;
+    return { ...best, anyHours: c.some(x => x.open != null) };
+  };
+  const wcGo = (w, src) => {
+    closePop(); hint(null);
+    if (src) { from = { n: src.n, lat: src.lat, lon: src.lon, k: "pin", x: gx(src.lon), y: gy(src.lat) }; }
+    else from = ME;
+    dest = pt(w); resetTrip();
+    chosen = { kind: "walk" }; stage = "go"; started = from === ME; lastMode = "";
+    document.body.classList.add("navon");
+    drawTop(); replan(); fitBoth();
+  };
+  const goNearestWC = () => {
+    const g = here(), o = g || viewCenter();
+    if (!hasWC(o)) { hint("這裡沒有存廁所資料"); setTimeout(() => { if (/廁所資料/.test($("nvhint").textContent)) hint(null); }, 4000); return null; }
+    const r = nearestWC(o);
+    if (!r) { toast("附近沒有找到廁所資料"); return null; }
+    if (!r.anyHours) toast("附近的廁所都沒寫開放時間，先帶你去最近的");
+    wcGo(r.w, g ? null : { n: "地圖中心", lat: o.lat, lon: o.lon });
+    return r;
+  };
+  const setWC = on => {
+    wcOn = on; S.store?.set("swiss27-wc", on);
+    const b = document.querySelector("[data-nwc]"); if (b) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    $("nvwcgo").hidden = !on;
+    if (on && !hasWC(here() || viewCenter())) hint("這裡沒有存廁所資料");
+    else if (/廁所資料/.test($("nvhint").textContent)) hint(null);
+    if (stage === "browse") drawBrowse();
+    draw();
+  };
+  const wcPopHTML = w => {
+    const g = here(), r = g ? walkRoute(g, w) : null, d = g ? (r ? r.len : llD(g, w)) : null;
+    const fee = ["不確定要不要付費", "免費", "要付費"][w.fee];
+    const rows = [
+      `<li>${w.fee === 1 ? "✅" : w.fee === 2 ? "🪙" : "❔"} ${fee}</li>`,
+      `<li>🕒 ${w.hrs ? `${esc(w.hrs)}・<b>${wcState(w)}</b>` : "開放時間不確定"}</li>`,
+      w.whl ? `<li>♿ ${["", "無障礙可以用", "無障礙：部分可以", "沒有無障礙設施"][w.whl]}</li>` : "",
+      w.chg ? `<li>🚼 ${w.chg === 1 ? "有尿布台" : "沒有尿布台"}</li>` : "",
+      w.stn ? `<li>🚉 在車站裡或車站旁邊</li>` : "",
+      w.cus ? `<li>🍽️ 餐廳或店家的顧客用</li>` : "",
+      d != null ? `<li>📏 離你 ${fmtD(d)}${r ? "（走路）" : "（直線）"}</li>` : ""
+    ].join("");
+    return `<div class="npcard npwc" role="dialog" aria-label="${esc(w.n)}">
+      <button type="button" class="npx" data-npclose aria-label="關閉">✕</button>
+      <b class="npt">🚻 ${esc(w.n)}</b>
+      <ul class="npwcl">${rows}</ul>
+      <div class="npbtns one"><button type="button" class="btn" data-npwc>🚶 帶我去</button></div>
+      <small class="npsrc">資料來自 OpenStreetMap，可能不完整</small>
+    </div>`;
+  };
+
   // ---------- 地圖上的小卡片（點圖示、長按） ----------
   const POPK = { stay: "住宿", station: "車站", item: "今天的行程", town: "城鎮", do: "推薦做", eat: "推薦吃", buy: "伴手禮", dine: "餐廳", pin: "地圖上選的位置" };
   const popHTML = p => {
+    if (p.k === "wc") return wcPopHTML(p);
     const b = blurb(p), g = here();
     return `<div class="npcard" role="dialog" aria-label="${esc(p.n)}">
       <button type="button" class="npx" data-npclose aria-label="關閉">✕</button>
@@ -993,10 +1119,10 @@
     </div>`;
   };
   const openPop = p => { pop = { p, key: `${p.id || ""}|${p.lat}|${p.lon}` }; $("navpop").dataset.k = ""; drawPop(); };
-  const closePop = () => { pop = null; map?.classList.remove("popon"); const el = $("navpop"); if (el) { el.hidden = true; el.innerHTML = ""; el.dataset.k = ""; } };
+  const closePop = () => { pop = null; map?.classList.remove("popon"); $("nvwrap")?.classList.remove("popon"); const el = $("navpop"); if (el) { el.hidden = true; el.innerHTML = ""; el.dataset.k = ""; } };
   const drawPop = () => {
     const el = $("navpop"); if (!el) return;
-    map.classList.toggle("popon", !!pop);
+    map.classList.toggle("popon", !!pop); $("nvwrap").classList.toggle("popon", !!pop);
     if (!pop) { el.hidden = true; return; }
     const W = map.clientWidth, H = map.clientHeight, [x, y] = toS(gx(pop.p.lon), gy(pop.p.lat), W, H);
     if (x < -10 || y < -10 || x > W + 10 || y > H + 10) { el.hidden = true; return; }
@@ -1008,7 +1134,10 @@
     // 卡片放在圖示上面；上面放不下就放下面；兩邊都放不下就把地圖往下移一點
     const ch = el.firstElementChild?.getBoundingClientRect().height || 220;
     if (!pop.fit) { pop.fit = true; if (y - ch - 24 < 0 && y + ch + 24 > H && H > ch + 60) { panBy(0, ch + 30 - y); return; } }
-    el.classList.toggle("below", y - ch - 24 < 0 && y + ch + 24 <= H);
+    const below = y - ch - 24 < 0 && y + ch + 24 <= H;
+    el.classList.toggle("below", below);
+    // 地圖太矮、上下都放不下：卡片至少整張留在地圖裡
+    if (!below && y - ch - 24 < 0) el.style.top = Math.min(H, ch + 20) + "px";
   };
 
   // ---------- 地圖 ----------
@@ -1121,6 +1250,22 @@
         ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
         if (s >= 0.35 && free(x, y - 15, ctx.measureText(st.n).width + 8, 16)) text(st.n, x, y - 15, 12, P.stop, true);
         hits.push({ x, y, r: 16, p: { id: "s" + st.id, n: st.n, lat: st.lat, lon: st.lon, k: "station" } });
+      }
+    }
+    // 廁所：要付費的加「¢」，確定關著的畫淡一點；縮太小只畫點
+    if (wcOn && D.wc?.length && s >= 0.12) {
+      const z = swissNow();
+      for (const w of D.wc) {
+        const [x, y] = S2(w.x, w.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+        ctx.globalAlpha = openNow(w.hrs, z) === false ? 0.4 : 1;
+        if (s < 0.45) { ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fillStyle = "#2b6cb0"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+        else {
+          ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fillStyle = "#2b6cb0"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+          ctx.font = '14px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; ctx.fillText("🚻", x, y + 1);
+          if (w.fee === 2) { ctx.beginPath(); ctx.arc(x + 10, y - 10, 7, 0, 7); ctx.fillStyle = "#c2600c"; ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = '700 11px system-ui,sans-serif'; ctx.fillText("¢", x + 10, y - 9); }
+        }
+        ctx.globalAlpha = 1;
+        hits.push({ x, y, r: s < 0.45 ? 12 : 18, p: w });
       }
     }
     // 起點（不是我的位置時）
@@ -1297,6 +1442,9 @@
     else if (ds.npclose != null) closePop();
     else if (ds.npfrom != null && pop) setField("from", pop.p);
     else if (ds.npto != null && pop) setField("to", pop.p);
+    else if (ds.npwc != null && pop) wcGo(pop.p, null);
+    else if (ds.nwc != null) setWC(!wcOn);
+    else if (ds.nwcgo != null) goNearestWC();
     else if (ds.nme != null) { const g = here(); if (!g) { toast(gpsErr || "還沒拿到你的位置"); return; } view.follow = true; if (view.s < 0.6) view.s = 1.4; view.x = gx(g.lon); view.y = gy(g.lat); draw(); }
     else if (ds.ncomp != null) {
       if (!(await startCompass(true))) return;
@@ -1333,7 +1481,7 @@
       setFrom: q => setField("from", q === "me" ? ME : (typeof q === "string" ? resolve(q) : q)),
       setTo: q => setField("to", typeof q === "string" ? resolve(q) : q),
       setWhen: (date, t) => { when = date ? { date, min: toMin(t) } : null; resetTrip(); stage = dest ? "compare" : "browse"; drawTop(); replan(); },
-      pickCard, tap: tapAt, longPress: longAt, data: () => D, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan
+      pickCard, tap: tapAt, longPress: longAt, data: () => D, get toilets() { return D?.wc || []; }, nearestWC: (lat, lon) => nearestWC({ lat, lon }), openNow, setWC, goNearestWC, hasWC, get pop() { return pop; }, toS: (lat, lon) => toS(gx(lon), gy(lat), map.clientWidth, map.clientHeight), center: (lat, lon, s) => { view.x = gx(lon); view.y = gy(lat); if (s) view.s = s; view.follow = false; draw(); laterArea(); }, checkArea, replan
     }
   };
   // 這個地點有沒有收在導航資料裡（有名字對得上的地點，或座標落在有街道地圖的區域）
@@ -1391,7 +1539,7 @@
       document.body.classList.add("navpage");
       if (stage === "go") document.body.classList.add("navon");
       load().then(() => {
-        if (!inited) { inited = true; homeView(); drawTop(); }
+        if (!inited) { inited = true; homeView(); drawTop(); setWC(wcOn); }
         status(); resize(); replan();
       }).catch(err => {
         navStat = err?.message === "old"
