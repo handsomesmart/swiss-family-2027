@@ -268,7 +268,8 @@
   // 從行程點進地圖：帶上「從哪一站出發、哪一天、幾點的車」，地圖才會找那天的那班車，
   //  不會用「現在的時間、現在的位置」去找（出發前在台灣看，或看別天的行程時會找不到）
   const navAttrs = (d, it) => {
-    const r = it?.ride; if (!r || !d) return "";
+    const r = it?.ride; if (!d) return "";
+    if (!r) return ` data-nav-date="${esc(d.date)}"`; // 一般地點：地圖的地點清單先列這一天的
     const tr = r.id && TR[r.id];
     const dep = tr?.routes?.[0]?.opts?.[0]?.dep || (/^\d{1,2}:\d\d/.exec(it.t || "") || [])[0] || "";
     return ` data-nav-from="${esc(clean(r.from))}" data-nav-date="${esc(d.date)}"${dep ? ` data-nav-time="${esc(dep)}"` : ""}`;
@@ -674,7 +675,8 @@
   const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots", "nav"];
   // 「更多」裡的頁面：在這幾頁時，底部的「更多」亮起來
   const MORE = ["food", "stay", "pack", "photos", "translate", "sos", "tickets"];
-  let jumpTo = null;
+  let jumpTo = null, curPage = null;
+  const pageY = {}; // 每一頁離開時捲到哪裡：從地圖回到行程時捲回原本那天
   const goDay = (date, smooth) => {
     setDay(date, true);
     const bar = $("datebar"), b = bar.querySelector(`[data-jump="${date}"]`); // 上方的日期按鈕也捲到看得見
@@ -683,6 +685,7 @@
   };
   const show = () => {
     const p = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "home";
+    const prev = curPage; curPage = p;
     document.querySelectorAll("section.page").forEach(s => s.classList.toggle("on", s.id === p));
     document.querySelectorAll("nav.tabs [data-p], #more [data-p]").forEach(a => {
       const on = a.dataset.p === p || (a.dataset.p === "more" && MORE.includes(p));
@@ -690,11 +693,13 @@
     });
     const zk = swissNow().key;
     if (p === "days") openAuto();
-    const target = p === "days" ? (jumpTo || (zk >= T.start && zk <= T.end ? zk : null)) : null;
+    const jumped = !!jumpTo, target = p === "days" ? (jumpTo || (zk >= T.start && zk <= T.end ? zk : null)) : null;
     jumpTo = null;
     if (p === "food") window.dispatchEvent(new Event("foodopen"));
     window.dispatchEvent(new CustomEvent("pageopen", { detail: p }));
-    if (target && $("d-" + target)) requestAnimationFrame(() => goDay(target));
+    const back = p === "days" && prev === "nav" && !jumped && pageY.days != null ? pageY.days : null;
+    if (back != null) requestAnimationFrame(() => window.scrollTo(0, back));
+    else if (target && $("d-" + target)) requestAnimationFrame(() => goDay(target));
     else window.scrollTo(0, 0);
   };
   document.addEventListener("click", e => {
@@ -704,6 +709,10 @@
     else jumpTo = j.dataset.jump;
   });
   window.addEventListener("hashchange", show);
+  // 按下換頁的連結那一刻記住捲到哪裡（換頁時瀏覽器可能先跳到頁首，到 hashchange 再記就太晚了）
+  document.addEventListener("click", e => {
+    if (curPage && e.target.closest?.('a[href^="#"], [data-nav], a[href*="google.com/maps"]')) pageY[curPage] = window.scrollY;
+  }, true);
 
   // ---------- 底部的「更多」 ----------
   {

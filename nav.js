@@ -221,6 +221,15 @@
     S.store?.set("swiss27-navok", true); dl.first = false;
   })().catch(() => { dl.err = Date.now(); }).finally(() => { filling = null; status(); drawLoad(); });
 
+  const shortName = p => {
+    const n = String(p.n || "");
+    if ([...n].length < 18) return n;
+    for (const q of [...(p.q || [])].sort((a, b) => a.length - b.length)) {
+      const w = String(q).split(/[\s,]+/).filter(Boolean);
+      for (let k = w.length; k > 0; k--) { const c = w.slice(0, k).join(" "); if (c.length >= 4 && c !== n && n.includes(c)) return c; }
+    }
+    return n;
+  };
   const decode = arr => { const o = new Float64Array(arr.length); let a = 0, b = 0; for (let i = 0; i < arr.length; i += 2) { a += arr[i]; b += arr[i + 1]; o[i] = a / 1e5; o[i + 1] = b / 1e5; } return o; };
   const prep = d => {
     for (const a of d.areas) { const [s, w, n, e] = a.box; a.ox = gx((w + e) / 2); a.oy = gy((s + n) / 2); a.gb = [gx(w), gy(s), gx(e), gy(n)]; } // 街道用到才展開
@@ -229,6 +238,8 @@
     for (const [id, s] of Object.entries(d.stops)) { s.id = id; s.x = gx(s.lon); s.y = gy(s.lat); d.byName.set(s.n, s); }
     // 班次第一段車出發、最後一段車到達的站（不在上面的清單裡的）
     for (const [n, [lat, lon, id]] of Object.entries(d.pos || {})) if (!d.byName.has(n)) d.byName.set(n, { id, n, lat, lon, x: gx(lon), y: gy(lat) });
+    // 行程地點的名字是行程那一行的文字（例如「在 Rigi Kaltbad 還雪橇、領回押金」）：太長時改用裡面的地名，原本的字留著給搜尋用
+    for (const p of d.places) if (p.k === "item") { const s = shortName(p); if (s !== p.n) { p.q.push(p.n); p.n = s; } }
     d.qmap = new Map();
     for (const p of d.places) for (const q of p.q) { const k = norm(q); if (k && !d.qmap.has(k)) d.qmap.set(k, p); }
     // 廁所：[Δ緯度E5, Δ經度E5, 旗標, 開放時間索引, 名稱索引]（見 tools/build-offline-nav.js）
@@ -813,6 +824,10 @@
   const view = { x: gx(8.3), y: gy(47.05), s: 0.35, rot: 0, follow: false, headUp: false };
   const here = () => (me && me.acc < 2000 ? me : null);           // 真正的 GPS 位置
   const origin = () => (from === ME ? here() : from);              // 路線的起點
+  // 從行程的某一天點進來：「從哪裡出發」「要去哪裡」的清單先列那一天的地點（沒有就用今天／旅行第一天）
+  // autoWhen：時間是點行程帶進來的；planned：行程上那班車 { date, min }
+  let focusDay = null, autoWhen = false, planned = null;
+  const listDay = () => (focusDay && T.days.some(d => d.date === focusDay) ? focusDay : tripDay());
   const clk = () => when ? { key: when.date, min: when.min, dow: parse(when.date).getDay(), set: true } : clockFor(origin() || here(), dest);
   const same = (p, q) => !!(p && q && !q.me && !p.me && llD(p, q) < 25);
   const wll = (x, y) => { const lat = y / KY; let lon = x / KX; if (lon > 60) lon = x / KXE; return { lat, lon }; };
@@ -855,7 +870,7 @@
   const closePick = () => { $("nvpick").hidden = true; document.body.classList.remove("nvpicking"); pickField = null; };
   const drawPickList = (q = "") => {
     const other = otherEnd(), keep = p => p && !same(p, other);
-    const date = tripDay(), notYet = swissNow().key < T.start;
+    const date = listDay(), notYet = swissNow().key < T.start && date === tripDay();
     const stay = stayOf(date);
     const seq = todayPlaces(date).filter(p => p !== stay);
     const sts = D.places.filter(p => p.k === "station" && p.days.includes(date));
@@ -909,6 +924,7 @@
   // ---------- 設定「從」「到」 ----------
   const resetTrip = () => { atStart = false; riding = null; chosen = null; sel = null; started = false; plan = null; cards = null; lastMode = ""; wcache.clear(); };
   const setField = (field, r) => {
+    planned = null;
     if (field === "from") from = r === ME ? ME : pt(r); else dest = pt(r);
     if (from !== ME && dest && same(from, dest)) { if (field === "from") dest = null; else from = ME; toast("出發地和目的地是同一個地方"); }
     closePick(); closePop(); mapPick = null; hint(null);
@@ -1099,12 +1115,25 @@
     const both = D.areas.some(a => inA(a, o) && inA(a, dest));
     const opens = !w && sd <= 8000 && waiting(D.areas.find(a => inA(a, o) && inA(a, dest))); // 存好的街道還在讀
     const fetching = opens || (!w && ((!both && sd <= 4000) || !areaAt(o.lat, o.lon)) && ensureLive(o, dest));
-    const walk = w ? { min: w.len / WALK, len: w.len, w } : null;
+    // 走路超過 1 小時（例如從 Zermatt 走上 Gornergrat）不列出來：冬天山路太危險，也沒有人會這樣走
+    const walk = w && w.len / WALK <= 60 ? { min: w.len / WALK, len: w.len, w } : null;
     const saved = transitOpts(o, dest, c), lv = liveFor(o, dest, c);
     const t = lv.state === "ok" && lv.t.opts.length ? lv.t : saved;
-    const opts = t.opts.slice(0, 3).map(x => ({ ...x, start: x.dep - x.wa, total: x.eta - (x.dep - x.wa), cost: costOf(x.c, c.key) }));
+    // 從行程點進來：行程上那班車一定要列出來，而且當成推薦（即時查詢不一定會給同一條路線，例如 Rigi 的船）
+    const pl = planned && planned.date === c.key ? planned.min : null;
+    let list = t.opts.slice(), pm = null;
+    if (pl != null) {
+      const near = xs => xs.filter(x => x.dep >= pl - 1 && x.dep <= pl + 8).sort((a, b) => Math.abs(a.dep - pl) - Math.abs(b.dep - pl))[0];
+      const sameRide = (x, y) => x.c.d === y.c.d && x.c.a === y.c.a;
+      pm = near(saved.opts || []) || near(list) || null;
+      if (pm) { const dup = list.find(x => sameRide(x, pm)); if (dup) pm = dup; else list = [...list, pm].sort((a, b) => a.dep - b.dep); }
+    }
+    const i0 = pm ? Math.max(0, list.indexOf(pm) - 1) : 0;
+    const opts = list.slice(i0, i0 + 3).map(x => ({ ...x, start: x.dep - x.wa, total: x.eta - (x.dep - x.wa), cost: costOf(x.c, c.key), plan: x === pm }));
     let rec = null;
-    if (walk && walk.min <= 10) rec = "walk";
+    const po = opts.find(x => x.plan);
+    if (po) rec = po.id;
+    else if (walk && walk.min <= 10) rec = "walk";
     else if (opts.length) rec = opts.reduce((a, b) => (b.eta < a.eta ? b : a)).id;
     else if (walk) rec = "walk";
     // 還在下載街道或查即時班次：先不要說「太遠了」
@@ -1225,7 +1254,7 @@
     const head = `<div class="nsrow nvch0" data-nsheet><div class="nst wide"><b>怎麼去 ${esc(dest.n)}</b><small class="nvpull">${n ? `往上拉看 ${n} 種走法` : "往上拉看詳細"}</small></div><button type="button" class="nend nx" data-nclear aria-label="取消">✕</button></div>`;
     let more = "";
     if (k.wait) {
-      const date = tripDay(), list = [stayOf(date), ...todayPlaces(date)].filter((p, i, a) => p && a.indexOf(p) === i && !same(p, dest)).slice(0, 8);
+      const date = listDay(), list = [stayOf(date), ...todayPlaces(date)].filter((p, i, a) => p && a.indexOf(p) === i && !same(p, dest)).slice(0, 8);
       more = `<div class="nvwait"><b>📡 正在找你的位置…</b><small>${esc(gpsErr || "到戶外比較快，GPS 不用網路")}</small></div>
         <h4>或選你現在在哪：</h4><div class="navlist">${list.map(p => `<button type="button" class="navit" data-nfrom="${p.id}"><i>${ICON[p.k] || "📍"}</i><span><b>${esc(p.n)}</b></span></button>`).join("")}</div>`;
     } else if (k.here) more = `<div class="nvwait"><b>🎉 你已經在 ${esc(dest.n)} 附近了</b><small>看一下四周的招牌。</small></div>`;
@@ -1238,11 +1267,11 @@
           ${k.walk.min > 40 ? `<p class="nvwarn">走路很遠，建議搭車</p>` : ""}</button>`
         : k.fetching ? `<div class="nvcard dim"><div class="nvct"><i>🚶</i><b>${k.opens ? "讀取" : "下載"}附近的街道中…</b></div><div class="nvcd">大約幾秒鐘，好了就會算出走路路線</div></div>` : "";
       const tCards = k.opts.map(x => `<button type="button" class="nvcard${k.rec === x.id ? " rec" : ""}" data-ncard="${esc(x.id)}">
-          <div class="nvct"><i>🚆</i><b>${esc(x.c.d)} → ${hm(x.eta)}${tz}</b>${k.rec === x.id ? `<em class="nvrec">推薦</em>` : ""}</div>
+          <div class="nvct"><i>🚆</i><b>${esc(x.c.d)} → ${hm(x.eta)}${tz}</b>${x.plan ? `<em class="nvrec">行程上這班</em>` : k.rec === x.id ? `<em class="nvrec">推薦</em>` : ""}</div>
           <div class="nvcd">全程約 ${fmtM(x.total)}（含走路）・${x.c.c ? `轉 ${x.c.c} 次` : "直達"}</div>
           <div class="nvcl">${esc(ridesTxt(x.c))}</div>
           <div class="nvcc">${costHTML(x.cost) || `<span class="cost chk">價格請看 SBB App</span>`}</div>
-          <em class="nvslack${x.slack < 2 ? " hurry" : ""}">走到 ${esc(x.a.n)} 約 ${fmtM(x.wa)}，${x.slack < 2 ? "要快一點" : `${hm(x.start)}${tz} 前出門就來得及${c.set ? "" : `（還有 ${Math.round(x.slack)} 分鐘）`}`}</em>
+          <em class="nvslack${x.slack < 2 && !c.set ? " hurry" : ""}">走到 ${esc(x.a.n)} 約 ${fmtM(x.wa)}，${x.slack < 2 && !c.set ? "要快一點" : `${hm(Math.floor(x.start))}${tz} 前出門就來得及${c.set ? "" : `（還有 ${Math.round(x.slack)} 分鐘）`}`}</em>
         </button>`).join("");
       const src = k.opts.length ? `<p class="note">${k.live ? "🟢 即時時刻表（SBB）" : `📦 事先存好的班次（${k.t.est ? `沒有存 ${md(c.key)} 的，用 ${md(k.t.date)} 的時刻表估計` : md(k.t.date)}）`}${k.lvBusy ? "・正在查即時班次…" : ""}</p>` : k.lvBusy ? `<p class="note">正在查即時班次…</p>` : "";
       const arrow = k.arrow ? `<div class="nvfar"><b>🧭 這裡沒有路線</b><small>${inSwiss(k.o) ? "附近沒有存街道地圖，也沒有存到班次。" : "目的地離你太遠，走路不適合。"}可以看直線方向走：</small></div><button type="button" class="btn big ghost" data-ncard="arrow">🧭 看方向（直線 ${fmtD(k.sd)}）</button>${inSwiss(k.o) ? sbbBtns(k.o, dest) : ""}` : "";
@@ -2058,7 +2087,7 @@
     if (e.target.id === "nvdate" || e.target.id === "nvtime") {
       const d = $("nvdate")?.value, t = $("nvtime")?.value;
       // 輸入框不重建：焦點和選好的值都留著，只重算卡片
-      if (d && /^\d\d:\d\d$/.test(t || "")) { when = { date: d, min: toMin(t) }; resetTrip(); stage = "compare"; replan(); }
+      if (d && /^\d\d:\d\d$/.test(t || "")) { when = { date: d, min: toMin(t) }; autoWhen = false; resetTrip(); stage = "compare"; replan(); }
     }
   });
   body.addEventListener("click", async e => {
@@ -2074,7 +2103,8 @@
     else if (ds.ndemo != null) setField("to", DEMOS[+ds.ndemo] || DEMOS[0]);
     else if (ds.nswap != null) swap();
     else if (ds.nwhen) {
-      if (ds.nwhen === "now") when = null;
+      autoWhen = false;
+      if (ds.nwhen === "now") { when = null; planned = null; }
       else if (!when) { const c = clockFor(origin() || here(), dest); const d0 = c.key >= T.start && c.key <= T.end ? c.key : tripDay(); when = { date: d0, min: Math.ceil(c.min / 5) * 5 % 1440 }; }
       resetTrip(); stage = "compare"; drawTop(); drawWhen(true); replan();
     }
@@ -2119,7 +2149,6 @@
   // opt：從行程的交通點進來時帶的 { from 出發站, date 哪一天, time 幾點的車 }
   //  ・不是今天的車：從那一站、用那天那個時間找班次（不然出發前在台灣看、或看別天的行程，會用「現在」去找，找不到那班車）
   //  ・今天的車：照常從我的位置、現在出發
-  let autoWhen = false;
   const go = async (q, name, gurl, opt = {}) => {
     document.querySelectorAll(".sheet").forEach(s => { s.hidden = true; });
     if (location.hash !== "#nav") location.hash = "#nav";
@@ -2129,14 +2158,18 @@
     if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) {
       if (autoWhen) { when = null; autoWhen = false; } // 上一次點行程帶進來的時間不要留著
       const date = /^\d{4}-\d\d-\d\d$/.test(opt.date || "") ? opt.date : null, today = date && date === swissNow().key;
+      focusDay = date;
       const rf = opt.from && !today ? resolve(String(opt.from).replace(/\s*,?\s*Switzerland$/i, "")) : null;
       from = rf ? pt(rf) : ME;
-      if (date && !today) {
-        const t = /^\d{1,2}:\d\d$/.test(opt.time || "") ? toMin(opt.time) : null;
-        // 提早 25 分鐘開始找：從城鎮中心走到車站的時間也算進去，那班車才不會被當成「來不及」
-        when = { date, min: t == null ? 6 * 60 : Math.max(0, t - 25) }; autoWhen = true;
+      const t = /^\d{1,2}:\d\d$/.test(opt.time || "") ? toMin(opt.time) : null;
+      if (date && !today && opt.from) {
+        // 提早 15 分鐘開始找：走到車站的時間也算進去，行程上那班車才不會被當成「來不及」
+        when = { date, min: t == null ? 6 * 60 : Math.max(0, t - 15) }; autoWhen = true;
       }
       setField("to", r); browseView = null;
+      planned = opt.from && date && t != null ? { date, min: t } : null;
+      if (planned) replan();
+      drawWhen(true); // 日期時間欄一定要換成這次的（不然會停在上一次點的那天）
     }
     else {
       openPick("to");
