@@ -889,6 +889,8 @@
   let from = ME, dest = null, when = null, stage = "browse", started = false, chosen = null, sel = null, cards = null;
   let plan = null, riding = null, me = null, heading = null, lastPlan = 0, pop = null, pickField = null, mapPick = null;
   let gpsErr = "", sheetOpen = false, sheetFull = false, lastMode = "", atStart = false;
+  // sheetTouched：這一趟比較交通方式，使用者有沒有自己拉過／點過資訊卡（沒有的話一律先打開到一半，像 Apple 地圖）
+  let sheetTouched = false;
   // topOpen：起訖都選好後上方收成一行，點了才展開；autoFit：使用者還沒自己拖曳／縮放時，自動把路線放進畫面
   let topOpen = false, autoFit = true;
   // 地圖上的分類篩選（一次一個，存在這支手機）：today 今天的行程、eat 吃、buy 買、wc 廁所；null 是沒選
@@ -1031,7 +1033,7 @@
     resetTrip();
     if (stage === "browse" && dest) saveBrowse();
     stage = dest ? "compare" : "browse";
-    sheetOpen = !!dest; sheetFull = false; topOpen = false; autoFit = true;
+    sheetOpen = !!dest; sheetFull = false; sheetTouched = false; topOpen = false; autoFit = true;
     drawTop(); replan(); fitRoute(true);
   };
   const swap = () => {
@@ -1040,7 +1042,7 @@
     if (from === ME) { const g = here(); if (!g) { toast("還沒拿到你的位置，沒辦法交換"); return; } nf = { n: "我剛剛的位置", lat: g.lat, lon: g.lon, k: "pin", x: gx(g.lon), y: gy(g.lat) }; }
     else nf = from;
     from = dest; dest = nf;
-    resetTrip(); stage = "compare"; sheetOpen = true; topOpen = false; autoFit = true; drawTop(); replan(); fitRoute(true);
+    resetTrip(); stage = "compare"; sheetOpen = true; sheetTouched = false; topOpen = false; autoFit = true; drawTop(); replan(); fitRoute(true);
   };
   // 卡片打開時（比較交通方式、路線預覽）：右邊只留 ＋／－，地圖自動縮放
   const cardMode = () => stage === "compare" || (stage === "go" && from !== ME && !started);
@@ -1386,7 +1388,7 @@
       if (!e.target.closest(".navgrab, [data-nsheet]") || e.target.closest("button:not(.navgrab), input, a, select")) return;
       drag = { y: e.clientY, id: e.pointerId, dy: 0, on: false };
     });
-    el.addEventListener("pointermove", e => {
+    addEventListener("pointermove", e => {
       if (!drag || e.pointerId !== drag.id) return;
       drag.dy = e.clientY - drag.y;
       if (!drag.on && Math.abs(drag.dy) > 8) { drag.on = true; try { el.setPointerCapture(e.pointerId); } catch {} }
@@ -1396,12 +1398,12 @@
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag; drag = null; el.style.transform = "";
       if (!d.on) return;
-      dragEnd = Date.now();
+      dragEnd = Date.now(); sheetTouched = true;
       // 往下拉：全螢幕 → 一半 → 收起；往上拉：收起 → 一半 → 全螢幕
       if (d.dy > 30 && sheetOpen) setSheet(sheetFull && d.dy < 220, false);
       else if (d.dy < -30) setSheet(true, sheetOpen);
     };
-    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+    addEventListener("pointerup", end); addEventListener("pointercancel", end); // 聽整個視窗：用滑鼠拖出資訊卡外也收得到
   }
   // 像 Apple 地圖：在清單上滑也能拉資訊卡（一半時往上滑 → 幾乎全螢幕；清單捲到最上面再往下滑 → 變小）
   {
@@ -1426,7 +1428,7 @@
       if (!t) return;
       const d = t; t = null; el.style.transform = "";
       if (!d.on) return;
-      dragEnd = Date.now();
+      dragEnd = Date.now(); sheetTouched = true;
       if (d.on === "down" && d.dy > 60) setSheet(sheetFull && d.dy < 220, false);
       else if (d.on === "up" && d.dy < -40) { setSheet(true, true); m.scrollTop = 0; }
     };
@@ -1473,6 +1475,7 @@
       const arrow = k.arrow ? `<div class="nvfar"><b>🧭 這裡沒有路線</b><small>${inSwiss(k.o) ? "附近沒有存街道地圖，也沒有存到班次。" : "目的地離你太遠，走路不適合。"}可以看直線方向走：</small></div><button type="button" class="btn big ghost" data-ncard="arrow">🧭 看方向（直線 ${fmtD(k.sd)}）</button>${inSwiss(k.o) ? sbbBtns(k.o, dest) : ""}` : "";
       more = `${walkCard}${tCards}${src}${arrow}${!k.walk && !k.fetching && k.opts.length ? `<p class="note">走路沒有路線（太遠或沒有存街道地圖）。</p>` : ""}`;
     }
+    if (!sheetTouched) sheetOpen = true; // 第一次從行程點進來時，資訊卡有時會是收起的：還沒動過就一律打開
     sheet(head, `<div class="nvcards">${more}</div>${gmapsP()}${FOOT}`);
   };
   const legsHTML = (c, a, wa, wb) => {
@@ -2351,11 +2354,11 @@
     else if (ds.nclear != null) endNav();
     else if (ds.nedit != null) { if (stage === "go") { stage = "compare"; resetTrip(); sheetOpen = true; autoFit = true; } topOpen = true; drawTop(); replan(); }
     else if (ds.nfold != null) { topOpen = false; drawTop(); }
-    else if (ds.ncmp != null) { stage = "compare"; resetTrip(); sheetOpen = true; topOpen = false; autoFit = true; drawTop(); replan(); }
+    else if (ds.ncmp != null) { stage = "compare"; resetTrip(); sheetOpen = true; sheetTouched = false; topOpen = false; autoFit = true; drawTop(); replan(); }
     else if (ds.nstart != null) { started = true; lastMode = ""; replan(); if (here()) { view.follow = true; view.s = Math.max(view.s, 1.2); draw(); } }
     else if (ds.nfromme != null) { from = ME; started = true; lastMode = ""; drawTop(); replan(); }
     else if (ds.nend != null) endNav();
-    else if (ds.nsheet != null) { if (Date.now() - dragEnd < 400) return; setSheet(!sheetOpen || sheetFull); }
+    else if (ds.nsheet != null) { if (Date.now() - dragEnd < 400) return; sheetTouched = true; setSheet(!sheetOpen || sheetFull); }
     else if (ds.nfrom) { const p = D.places.find(x => x.id === ds.nfrom); if (p) setField("from", { place: p }); }
     else if (ds.nride != null && plan?.mode === "transit") { riding = plan.pick; replan(); toast("祝一路順風！快到站時記得準備下車"); }
     else if (ds.nleave != null) { riding = null; replan(); }
@@ -2409,6 +2412,7 @@
       planned = opt.from && date && t != null ? { date, min: t, ride: opt.ride || null } : null;
       if (planned) replan();
       drawWhen(true); // 日期時間欄一定要換成這次的（不然會停在上一次點的那天）
+      setTimeout(() => { if (stage === "compare" && !sheetTouched && !sheetOpen) setSheet(true); }, 800);
     }
     else {
       openPick("to");

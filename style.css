@@ -1086,3 +1086,7 @@ html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom
 #navwhen .nvdt{flex:1 1 0;gap:6px}
 #navwhen .nvdt input{min-height:40px;font-size:15px;padding:2px 6px}
 @media (max-width:360px){#navwhen .nvwhen{flex-wrap:wrap}#navwhen .nvdt{flex-basis:100%}}
+/* 資訊卡拉到幾乎全螢幕時，上面那條地圖很窄：右邊的按鈕先藏起來，才不會被切一半 */
+.nvwrap.sheetfull .navctl,.nvwrap.sheetfull .nvattr{display:none}
+/* 緊急電話：最後剩一個時佔滿一行，不要留半格空白 */
+.calls > .call:not(.big):last-child:nth-child(even){grid-column:1/-1}
