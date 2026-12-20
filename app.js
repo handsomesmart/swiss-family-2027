@@ -172,13 +172,15 @@
   const COST = { pass: ["ok", "Pass 免費"], usual: ["ok", "Pass 通常免費"], half: ["half", "Pass 半價"], res: ["res", "Pass 可搭・要另付訂位費"], pay: ["pay", "要另外買票"], check: ["chk", "價格請看 SBB App"] };
   const costCls = c => (COST[c?.kind] || COST.check)[0];
   const costTag = c => c ? `<span class="cost ${costCls(c)}">${(COST[c.kind] || COST.check)[1]}</span>` : "";
-  // 纜車這類隨到隨搭：班次間隔都在 3 分鐘內
-  const continuous = os => os.length > 2 && os.every((o, i) => !i || (toMin(o.dep) - toMin(os[i - 1].dep)) <= 3);
+  // 纜車這類隨到隨搭：只有纜車（沒有火車、巴士），而且班次間隔都在 3 分鐘內
+  //  （不然像蘇黎世到 Opfikon，好幾種走法剛好都差 1–2 分鐘出發，會被誤當成纜車）
+  const LIFT = new Set(["", "PB", "GB"]);
+  const continuous = os => os.length > 2 && os.every(o => rides(o).every(l => LIFT.has(l.cat || ""))) && os.every((o, i) => !i || (toMin(o.dep) - toMin(os[i - 1].dep)) <= 3);
   const toMin = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
   const legList = o => `<ol class="legs">${o.legs.map(l => l.walk
     ? `<li class="walk">走路${l.min ? `約 ${l.min} 分鐘` : ""}：${esc(l.from)} → ${esc(l.to)}</li>`
-    : `<li><div class="lt"><b>${esc(l.cat)} ${esc(l.num)}</b><span>${esc(CAT[l.cat] || "")}${l.dir ? `・往 ${esc(l.dir)}` : ""}</span></div>
+    : `<li><div class="lt"><b>${esc(l.cat)} ${esc(l.num)}</b><span>${[CAT[l.cat] || (l.cat ? "" : "纜車"), l.dir ? `往 ${esc(l.dir)}` : ""].filter(Boolean).join("・")}</span></div>
         <div class="lr"><span class="tm">${esc(l.dep)}</span><span class="sn">${esc(l.from)}</span>${l.depPl ? `<i class="pl">${esc(plTxt(l.cat, l.depPl))}</i>` : ""}</div>
         <div class="lr"><span class="tm">${esc(l.arr)}</span><span class="sn">${esc(l.to)}</span>${l.arrPl ? `<i class="pl">${esc(plTxt(l.cat, l.arrPl))}</i>` : ""}</div></li>`).join("")}</ol>`;
 
@@ -326,7 +328,7 @@
         <div class="dsum">
           <div class="dwx"><b id="sw-${d.date}">${w.low}～${w.high}°C</b><span>${esc(w.place)}</span></div>
           ${d.items.filter(it => it.star).map(it => `<div class="dst"><i>★</i>${esc(it.what)}</div>`).join("")}
-          <div class="dchips">${rides ? `<span>🚆 ${rides} 段車</span>` : ""}${d.extra?.length ? `<span class="pay">要另外付費</span>` : `<span>交通都含在 Pass</span>`}</div>
+          <div class="dchips">${rides ? `<span>🚆 ${rides} 段車</span>` : ""}${d.extra?.length ? `<span class="pay">要另外付費</span>` : rides ? `<span>交通都含在 Pass</span>` : `<span>全程走路</span>`}</div>
         </div>
         <button type="button" class="daytog" aria-expanded="false" aria-label="展開第 ${i + 1} 天的行程"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
@@ -344,7 +346,7 @@
         <button type="button" class="wxbtn" data-wx="${d.date}"${wxAsk ? "" : " hidden"}>用 Claude 查最新預報</button>
         <a href="${wxQ(w.q)}" target="_blank" rel="noopener">看 ${esc(w.q)} 即時天氣預報 ›</a>
       </div>
-      <div class="extra ${d.extra?.length ? "" : "free"}"><b>${d.extra?.length ? "今天要另外付費" : "今天的交通都含在 Swiss Travel Pass"}</b>${d.extra?.length ? `<ul>${d.extra.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>
+      ${d.extra?.length || d.items.some(it => it.ride) ? `<div class="extra ${d.extra?.length ? "" : "free"}"><b>${d.extra?.length ? "今天要另外付費" : "今天的交通都含在 Swiss Travel Pass"}</b>${d.extra?.length ? `<ul>${d.extra.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>` : ""}
       ${d.choose ? `<div class="choose"><div class="h"><span>如果…</span><span>就…</span></div>${d.choose.map(c => `<div><span>${esc(c.if)}</span><b>${esc(c.go)}</b></div>`).join("")}</div>` : ""}
       <ul class="items">${d.items.map(it => `
         <li>
