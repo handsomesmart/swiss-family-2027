@@ -1497,7 +1497,7 @@
         <p class="note">${plan.t.live ? "🟢 即時時刻表（SBB）" : plan.t.est ? `沒有存 ${md(c.key)} 的班次，用 ${md(plan.t.date)} 的時刻表估計，可能不同` : `${md(plan.t.date || c.key)} 的班次（事先存好的）`}</p>
         ${legsHTML(pick.c, pick.a, pick.wa, pick.wb)}
         ${pv ? "" : `<button type="button" class="btn big" data-nride>🚆 我上車了</button>`}
-        <p class="note">地圖上的藍線是走到 ${esc(pick.a.n)} 的路，紫色虛線是搭車。</p>`;
+        <p class="note">地圖上的藍線是走到 ${esc(pick.a.n)} 的路，紫色線是搭車。</p>`;
     } else if (mode === "ride") {
       const x = plan.x, { ls, i, l: nx } = legNow(x, now), nn = ls[i + 1];
       const sl = stopsLeft(nx, c.key, o, now), al = endOf(nx.tc, nx.t), dA = o && al ? dist(o.lat, o.lon, ...wllA(al)) : null;
@@ -1526,7 +1526,7 @@
     $("navban").innerHTML = ban;
     // 預覽：小字寫出發時間，點了回到比較交通方式修改
     const nto = pv ? `<button type="button" class="nto nvback2" data-ncmp>${when ? `${md(when.date)} ${hm(when.min)} 出發` : "現在出發"}・<u>改時間或交通方式</u></button>` : `<p class="nto">前往 <b>${esc(dest.n)}</b>・${gps}</p>`;
-    const ext = ["walk", "transit", "ride"].includes(mode) ? extBtns(started && o ? o : plan.src || o, dest, mode === "walk" ? "walk" : "transit") : "";
+    const ext = ["walk", "transit", "ride"].includes(mode) ? extBtns(started && o ? o : plan.src || (mode === "ride" ? plan.x.a : o), dest, mode === "walk" ? "walk" : "transit") : "";
     sheet(`<div class="nsrow" data-nsheet>${sum}<button type="button" class="nend" data-nend>結束</button></div>${extra}${nto}${ext}`,
       `<div class="navcard">${more}</div>${gmapsP()}${FOOT}`);
     updArrow();
