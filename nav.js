@@ -2116,13 +2116,28 @@
   const name4 = q => /^-?\d{1,2}\.\d+\s*,/.test(q) ? "這個地點" : q;
   const gBtn = (q, gurl) => gurl && navigator.onLine !== false
     ? `<p class="note">離線地圖裡沒有「${esc(name4(q))}」。</p><a class="btn" href="${esc(gurl)}" target="_blank" rel="noopener">改用 Google 地圖開</a>` : "";
-  const go = async (q, name, gurl) => {
+  // opt：從行程的交通點進來時帶的 { from 出發站, date 哪一天, time 幾點的車 }
+  //  ・不是今天的車：從那一站、用那天那個時間找班次（不然出發前在台灣看、或看別天的行程，會用「現在」去找，找不到那班車）
+  //  ・今天的車：照常從我的位置、現在出發
+  let autoWhen = false;
+  const go = async (q, name, gurl, opt = {}) => {
     document.querySelectorAll(".sheet").forEach(s => { s.hidden = true; });
     if (location.hash !== "#nav") location.hash = "#nav";
     try { await load(); } catch { $("nvpick").hidden = false; $("nvpick").innerHTML = `<div class="nvph"><button type="button" class="nvback" data-npback>‹ 返回</button><b>地圖</b></div>${gBtn(name || q, gurl)}`; return; }
     const r = q ? resolve(q, name) : null;
     // 從別頁的導航按鈕進來：結束時回到今天住的城市，不是上次看的地方
-    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) { from = ME; setField("to", r); browseView = null; }
+    if (r && (!gurl || r.place || areaAt(r.lat, r.lon))) {
+      if (autoWhen) { when = null; autoWhen = false; } // 上一次點行程帶進來的時間不要留著
+      const date = /^\d{4}-\d\d-\d\d$/.test(opt.date || "") ? opt.date : null, today = date && date === swissNow().key;
+      const rf = opt.from && !today ? resolve(String(opt.from).replace(/\s*,?\s*Switzerland$/i, "")) : null;
+      from = rf ? pt(rf) : ME;
+      if (date && !today) {
+        const t = /^\d{1,2}:\d\d$/.test(opt.time || "") ? toMin(opt.time) : null;
+        // 提早 25 分鐘開始找：從城鎮中心走到車站的時間也算進去，那班車才不會被當成「來不及」
+        when = { date, min: t == null ? 6 * 60 : Math.max(0, t - 25) }; autoWhen = true;
+      }
+      setField("to", r); browseView = null;
+    }
     else {
       openPick("to");
       if (q && !gurl) { $("nvq").value = q; search(q); toast("離線地圖裡沒有這個地點，可以從清單選"); }
@@ -2162,17 +2177,19 @@
     const b = e.target.closest?.("[data-nav]");
     if (b && !page.contains(b)) {
       const q = b.dataset.nav, name = b.dataset.navName, isA = b.tagName === "A";
+      const opt = { from: b.dataset.navFrom, date: b.dataset.navDate, time: b.dataset.navTime };
       e.preventDefault(); e.stopPropagation();
       if (D && !offline && !covered(q, name)) { open(isA ? b.href : gmapDir(q), "_blank", "noopener"); return; }
       // 導航資料還沒讀好：先開導航頁等資料，收錄不到再給「改用 Google 地圖」按鈕
-      go(q, name, !D && !offline ? (isA ? b.href : gmapDir(q)) : undefined); return;
+      go(q, name, !D && !offline ? (isA ? b.href : gmapDir(q)) : undefined, opt); return;
     }
     const a = e.target.closest?.('a[href*="google.com/maps"]');
     if (!a || page.contains(a)) return;
-    let q = null, isDir = false;
+    let q = null, isDir = false, org = null;
     try {
       const u = new URL(a.href);
       isDir = u.pathname.startsWith("/maps/dir");
+      org = isDir ? u.searchParams.get("origin") : null; // 路線連結有寫出發地，就從那裡出發，不是從我的位置
       q = u.searchParams.get("destination") || u.searchParams.get("query");
       if (!q) { const m = /\/maps\/search\/([^/@]+)/.exec(u.pathname); if (m) q = decodeURIComponent(m[1].replace(/\+/g, " ")); }
     } catch {}
@@ -2183,7 +2200,7 @@
     }
     e.preventDefault(); e.stopPropagation();
     if (offline) toast("沒有網路，改用離線導航");
-    go(q, null, !D && !offline ? a.href : undefined);
+    go(q, null, !D && !offline ? a.href : undefined, { from: org });
   }, true);
   // 網站打開後馬上在背景把導航資料讀好，按導航按鈕時才能直接判斷有沒有收錄
   //  （只讀基本資料；街道和班次等進地圖頁、用到時才讀）

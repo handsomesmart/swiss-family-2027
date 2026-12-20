@@ -158,7 +158,7 @@
   }).join("")}</ul>`;
   const conn = async (ft, date, t0, box) => {
     if (!box) return;
-    const gm = `<a class="btn ghost" href="${dirTo(ft.to + " Switzerland", "transit", ft.from + " Switzerland")}" target="_blank" rel="noopener">Google 地圖路線 ↗</a>`;
+    const gm = `<a class="btn ghost" href="${dirTo(ft.to + " Switzerland", "transit", ft.from + " Switzerland")}" data-nav="${esc(ft.to)}" data-nav-from="${esc(ft.from)}" data-nav-date="${esc(date)}" data-nav-time="${esc(t0)}" target="_blank" rel="noopener">Google 地圖路線 ↗</a>`;
     if (IN_CLAUDE || navigator.onLine === false) {
       box.innerHTML = `<p class="note">${IN_CLAUDE ? "Claude 裡的網頁不能查即時班次，請按下面的按鈕，或用家人版網址。" : "現在沒有網路，連上網路再查。"}</p><div class="glinks">${gm}</div>`;
       return;
