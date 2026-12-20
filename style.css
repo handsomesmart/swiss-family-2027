@@ -1074,3 +1074,15 @@ html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom
 /* 換算台幣：匯率那行貼近結果，不要空一大塊 */
 .conv #convrate{margin-top:4px}
 .convout:has(.convph){min-height:0}
+/* 地圖資訊卡（像 Apple 地圖）：打開時高度固定（一半或幾乎全螢幕），班次清單在裡面捲動 */
+.navsheet.open{flex:none}
+.nvwrap.sheetfull .navmap{flex:1 0 40px;min-height:40px}
+.navsheet .nend.sm{min-width:44px;width:44px;min-height:44px;height:44px;padding:0;border-radius:50%;font-size:18px}
+.navsheet .nend.sm.nvfav{font-size:22px}
+.nvch0 .nst.wide b{font-size:20px}
+/* 出發時間：一行就好 */
+#navwhen .nvwhen{flex-wrap:nowrap;gap:6px;margin-top:8px}
+#navwhen .nvwhen .seg button{min-height:40px;padding:0 10px;font-size:15px}
+#navwhen .nvdt{flex:1 1 0;gap:6px}
+#navwhen .nvdt input{min-height:40px;font-size:15px;padding:2px 6px}
+@media (max-width:360px){#navwhen .nvwhen{flex-wrap:wrap}#navwhen .nvdt{flex-basis:100%}}
