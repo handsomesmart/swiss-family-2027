@@ -265,7 +265,15 @@
       : /另外買票|另購|沒有折扣/.test(p) ? ["pay", "要另外買票"] : /訂位|訂座/.test(p) ? ["res", "Pass 可搭・要另付訂位費"] : /可搭|已包含|含/.test(p) ? ["ok", "Pass 免費"] : ["", ""];
     return txt ? `<span class="pass ${cls}">${txt}</span>` : "";
   };
-  const ticket = r => {
+  // 從行程點進地圖：帶上「從哪一站出發、哪一天、幾點的車」，地圖才會找那天的那班車，
+  //  不會用「現在的時間、現在的位置」去找（出發前在台灣看，或看別天的行程時會找不到）
+  const navAttrs = (d, it) => {
+    const r = it?.ride; if (!r || !d) return "";
+    const tr = r.id && TR[r.id];
+    const dep = tr?.routes?.[0]?.opts?.[0]?.dep || (/^\d{1,2}:\d\d/.exec(it.t || "") || [])[0] || "";
+    return ` data-nav-from="${esc(clean(r.from))}" data-nav-date="${esc(d.date)}"${dep ? ` data-nav-time="${esc(dep)}"` : ""}`;
+  };
+  const ticket = (r, d, it) => {
     const tr = r.id && TR[r.id];
     const os = tr ? tr.routes[0].opts : [];
     const realDur = os.length ? (() => { const ms = os.map(o => o.min); const a = Math.min(...ms), b = Math.max(...ms); return a === b ? dur(a) : `${dur(a)}～${dur(b)}`; })() : "";
@@ -285,7 +293,7 @@
       </dl>
       ${r.alt ? `<p class="alt">備案：${esc(r.alt)}</p>` : ""}
       ${tr ? panel(tr, r.id) : ""}
-      <div class="go"><a href="${dirQ(clean(r.from), clean(r.to))}" target="_blank" rel="noopener">路線導航</a></div>
+      <div class="go"><a href="${dirQ(clean(r.from), clean(r.to))}" data-nav="${esc(clean(r.to))}"${navAttrs(d, it)} target="_blank" rel="noopener">路線導航</a></div>
     </div>`;
   };
 
@@ -345,11 +353,11 @@
             ${it.note ? `<div class="nt">${esc(it.note)}</div>` : ""}
             <div class="row">
               ${it.how ? `<span class="mode ${modeCls(it.how)}">${esc(it.how)}</span>` : ""}
-              ${it.map ? `<a class="maplink" href="${mapQ(it.map)}" data-nav="${esc(it.map)}" target="_blank" rel="noopener">地圖 ›</a>` : ""}
+              ${it.map ? `<a class="maplink" href="${mapQ(it.map)}" data-nav="${esc(it.map)}"${navAttrs(d, it)} target="_blank" rel="noopener">地圖 ›</a>` : ""}
             </div>
             ${(() => { const a = aboutAt(d, it); return a ? `<details class="guide about"><summary>認識這裡</summary><p>${esc(a.t)}</p></details>` : ""; })()}
           </div>
-          ${it.ride ? ticket(it.ride) : ""}
+          ${it.ride ? ticket(it.ride, d, it) : ""}
           ${it.info ? `<details class="info"><summary>${esc(it.info.name)}・費用和訂位</summary>
             <dl>${it.info.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
             <div class="go">${it.info.links.map(l => `<a href="${esc(l.href)}"${/^https/.test(l.href) ? ' target="_blank" rel="noopener"' : ""}>${esc(l.t)}</a>`).join("")}</div>
