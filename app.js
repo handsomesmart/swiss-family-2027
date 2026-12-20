@@ -272,7 +272,7 @@
     if (!r) return ` data-nav-date="${esc(d.date)}"`; // 一般地點：地圖的地點清單先列這一天的
     const tr = r.id && TR[r.id];
     const dep = tr?.routes?.[0]?.opts?.[0]?.dep || (/^\d{1,2}:\d\d/.exec(it.t || "") || [])[0] || "";
-    return ` data-nav-from="${esc(clean(r.from))}" data-nav-date="${esc(d.date)}"${dep ? ` data-nav-time="${esc(dep)}"` : ""}`;
+    return ` data-nav-from="${esc(clean(r.from))}" data-nav-date="${esc(d.date)}"${dep ? ` data-nav-time="${esc(dep)}"` : ""}${tr ? ` data-nav-ride="${esc(r.id)}"` : ""}`;
   };
   const ticket = (r, d, it) => {
     const tr = r.id && TR[r.id];

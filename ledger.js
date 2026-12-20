@@ -126,8 +126,13 @@
   };
 
   // ---------- 表單 ----------
-  const tdy = new Date(), iso = `${tdy.getFullYear()}-${String(tdy.getMonth() + 1).padStart(2, "0")}-${String(tdy.getDate()).padStart(2, "0")}`;
+  // 今天的日期：App 開著過夜（或從背景叫回來）時要換成新的一天，不然會記到昨天
+  const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+  let iso = today();
   $("lgdate").value = iso;
+  const fresh = () => { const t = today(); if (t === iso) return; if (!$("lgdate").value || $("lgdate").value === iso) $("lgdate").value = t; iso = t; };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) fresh(); });
+  window.addEventListener("hashchange", fresh);
   $("lgcur").innerHTML = CURS.map(c => `<button type="button" data-c="${c}" class="${c === cur ? "on" : ""}">${c === "TWD" ? "台幣" : c === "EUR" ? "歐元" : c}</button>`).join("");
   $("lgcats").innerHTML = CATS.map(c => `<button type="button" data-k="${c}" class="${c === cat ? "on" : ""}">${c}</button>`).join("");
   $("lgcur").addEventListener("click", e => { const b = e.target.closest("[data-c]"); if (!b) return; cur = b.dataset.c; $("lgcur").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
@@ -137,7 +142,7 @@
     e.preventDefault();
     const amount = S.parseAmt($("lgamt").value);
     if (!(amount > 0)) { $("lgamt").focus(); $("lgmsg").textContent = "請輸入金額。"; return; }
-    const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), date: $("lgdate").value || iso, item: $("lgitem").value.trim(), amount, cur, cat };
+    const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), date: (fresh(), $("lgdate").value || iso), item: $("lgitem").value.trim(), amount, cur, cat };
     queue.push({ op: "add", item }); store.set(K.q, queue);
     $("lgamt").value = ""; $("lgitem").value = "";
     $("lgmsg").textContent = `已記下：${item.item || cat} ${SIGN[cur]}${f2(amount)}`;

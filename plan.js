@@ -19,8 +19,9 @@
   const wd = s => WEEK[parse(s).getDay()];
   const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return keyOf(d); };
-  const tKey = () => keyOf(new Date());
-  const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  // 今天、現在幾點：一律用瑞士時間（手機還停在台灣時間時，倒數和「下一班車」才不會差 7 小時）
+  const tKey = () => S.swissNow ? S.swissNow().key : keyOf(new Date());
+  const nowMin = () => { if (S.swissNow) return S.swissNow().min; const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
   const hm = m => { m = Math.round(m); return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`; };
   const toMin = t => { const x = /^(\d{1,2})[:：](\d{2})$/.exec(String(t ?? "").trim()); return x ? +x[1] * 60 + +x[2] : null; };
   const clean = s => String(s || "").replace(/（.*?）/g, "").trim();
@@ -328,7 +329,7 @@
     try {
       const r = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=weather_code,precipitation_probability,wind_gusts_10m,temperature_2m&timezone=Europe%2FZurich&forecast_days=2`)).json();
       const H = r.hourly; if (!H) return;
-      const hr = new Date().getHours();
+      const hr = Math.floor(nowMin() / 60);
       const i = H.time.indexOf(`${d}T${String(hr).padStart(2, "0")}:00`);
       if (i < 0 || i + 1 >= H.time.length) return;
       const a = { c: H.weather_code[i], p: H.precipitation_probability?.[i] ?? 0, g: H.wind_gusts_10m?.[i] ?? 0 };

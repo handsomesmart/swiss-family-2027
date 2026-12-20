@@ -1105,6 +1105,23 @@
     if (stage === "compare") { cards = computeCards(); drawCards(); if (autoFit) fitRoute(); draw(); return; }
     plan = computePlan(); drawInfo(); if (autoFit && cardMode()) fitRoute(); draw();
   };
+  // 存好的時刻表和即時查詢都沒有行程上那班車（例如 Rigi 搭船經 Vitznau，查詢只會給比較快的火車）：
+  //  直接用行程交通卡上寫的那班車（站名、時間、月台都一樣）
+  const fromRide = (rid, pl, o, d) => {
+    const TRX = typeof TRANSIT !== "undefined" ? TRANSIT : {};
+    const r0 = rid && TRX[rid]?.routes?.[0]; if (!r0) return null;
+    const op = (r0.opts || []).filter(x => x.dep && x.arr && x.legs?.length)
+      .map(x => ({ x, m: toMin(x.dep) })).filter(z => z.m >= pl - 1 && z.m <= pl + 8)
+      .sort((p, q) => Math.abs(p.m - pl) - Math.abs(q.m - pl))[0]?.x;
+    if (!op) return null;
+    const rs = op.legs.filter(l => !l.walk); if (!rs.length) return null;
+    const a = D.byName.get(rs[0].from) || nearStop(o), b = D.byName.get(rs[rs.length - 1].to) || nearStop(d);
+    if (!a || !b) return null;
+    const conn = { d: op.dep, a: op.arr, c: op.chg || 0, l: op.legs.map(l => l.walk
+      ? { w: l.min || 0, f: l.from || "", t: l.to || "" }
+      : { k: `${l.cat || ""} ${l.num || ""}`.trim(), to: l.dir || "", f: l.from || "", fc: null, tc: null, fd: l.dep || "", fp: l.depPl || "", t: l.to || "", ta: l.arr || "", tp: l.arrPl || "" }) };
+    try { return optsFrom([{ a, b, list: [conn] }], o, d, pl - 120).opts[0] || null; } catch { return null; }
+  };
   // 比較卡片：走路、大眾運輸（2～3 個班次）
   const computeCards = () => {
     const o = origin();
@@ -1125,7 +1142,7 @@
     if (pl != null) {
       const near = xs => xs.filter(x => x.dep >= pl - 1 && x.dep <= pl + 8).sort((a, b) => Math.abs(a.dep - pl) - Math.abs(b.dep - pl))[0];
       const sameRide = (x, y) => x.c.d === y.c.d && x.c.a === y.c.a;
-      pm = near(saved.opts || []) || near(list) || null;
+      pm = near(saved.opts || []) || near(list) || fromRide(planned.ride, pl, o, dest) || null;
       if (pm) { const dup = list.find(x => sameRide(x, pm)); if (dup) pm = dup; else list = [...list, pm].sort((a, b) => a.dep - b.dep); }
     }
     const i0 = pm ? Math.max(0, list.indexOf(pm) - 1) : 0;
@@ -2167,7 +2184,7 @@
         when = { date, min: t == null ? 6 * 60 : Math.max(0, t - 15) }; autoWhen = true;
       }
       setField("to", r); browseView = null;
-      planned = opt.from && date && t != null ? { date, min: t } : null;
+      planned = opt.from && date && t != null ? { date, min: t, ride: opt.ride || null } : null;
       if (planned) replan();
       drawWhen(true); // 日期時間欄一定要換成這次的（不然會停在上一次點的那天）
     }
@@ -2210,7 +2227,7 @@
     const b = e.target.closest?.("[data-nav]");
     if (b && !page.contains(b)) {
       const q = b.dataset.nav, name = b.dataset.navName, isA = b.tagName === "A";
-      const opt = { from: b.dataset.navFrom, date: b.dataset.navDate, time: b.dataset.navTime };
+      const opt = { from: b.dataset.navFrom, date: b.dataset.navDate, time: b.dataset.navTime, ride: b.dataset.navRide };
       e.preventDefault(); e.stopPropagation();
       if (D && !offline && !covered(q, name)) { open(isA ? b.href : gmapDir(q), "_blank", "noopener"); return; }
       // 導航資料還沒讀好：先開導航頁等資料，收錄不到再給「改用 Google 地圖」按鈕
