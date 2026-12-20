@@ -1051,3 +1051,17 @@ html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom
 .fxstyles button.on{background:var(--red);border-color:var(--red);color:#fff}
 #fxk{width:100%;height:36px;accent-color:var(--red)}
 .fxscale{display:flex;justify-content:space-between;font-size:13px;color:var(--soft);margin-bottom:12px}
+/* 地圖：一鍵改用 Apple／Google 地圖、SBB；收藏；坐車進度 */
+.nvext{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.nvext.one{grid-template-columns:1fr}
+.nvext .btn{min-height:48px;font-size:16px;padding:6px 8px;margin:0}
+.nend.nvfav{font-size:24px;color:var(--soft)}
+.nend.nvfav.on{color:#e0a100}
+.npfav{display:block;width:100%;margin-top:8px;min-height:44px;border:0;border-radius:12px;background:none;color:var(--soft);font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.npfav.on{color:#c98f00}
+.nvprog{margin:4px 0 12px}
+.nvprt{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.nvprt b{font-size:16px}
+.nvprt small{color:var(--soft);font-size:14px}
+.nvbar{position:relative;height:10px;margin:6px 0;border-radius:6px;background:var(--line);overflow:hidden}
+.nvbar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:#8b5cf6;transition:width .6s}
