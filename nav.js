@@ -843,7 +843,7 @@
     const a = norm(rs[0].f), b = norm(rs[rs.length - 1].t), cats = rs.map(catOf);
     const town = n => n.split(" ")[0];
     // 1. 起訖站名完全一樣；2. 用城鎮比對（例如 Luzern Bahnhofquai），而且車種也要一樣，才不會把訂位費套到別的班次
-    const m = costIx().find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a))
+    const m = costIx().find(x => x.a === a && x.b === b) || costIx().find(x => x.a === b && x.b === a)
       || costIx().find(x => town(x.a) === town(a) && town(x.b) === town(b) && town(a) !== town(b) && cats.every(c => x.cats.has(c)));
     if (m) return m.cost;
     // 3. 都比對不到：一般火車、公車、湖船 Pass 通常免費；其他（登山鐵路、纜車、景觀列車、看不懂的）請看 SBB App

@@ -171,7 +171,7 @@
   // 費用標籤：交通卡和地圖的比較卡片共用
   const COST = { pass: ["ok", "Pass 免費"], usual: ["ok", "Pass 通常免費"], half: ["half", "Pass 半價"], res: ["res", "Pass 可搭・要另付訂位費"], pay: ["pay", "要另外買票"], check: ["chk", "價格請看 SBB App"] };
   const costCls = c => (COST[c?.kind] || COST.check)[0];
-  const costTag = c => c ? `<span class="cost ${costCls(c)}">${(COST[c.kind] || COST.check)[1]}</span>` : "";
+  const costTag = c => c && c.kind !== "incl" ? `<span class="cost ${costCls(c)}">${(COST[c.kind] || COST.check)[1]}</span>` : "";
   // 纜車這類隨到隨搭：只有纜車（沒有火車、巴士），而且班次間隔都在 3 分鐘內
   //  （不然像蘇黎世到 Opfikon，好幾種走法剛好都差 1–2 分鐘出發，會被誤當成纜車）
   const LIFT = new Set(["", "PB", "GB"]);
