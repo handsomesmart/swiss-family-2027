@@ -134,10 +134,11 @@
   };
   // 建議搭的班次（延後了就往後找）
   const planDep = x => {
-    const os = (x.it.ride?.id && TR[x.it.ride.id]?.routes?.[0]?.opts) || [];
+    const tr = x.it.ride?.id && TR[x.it.ride.id], os = tr?.routes?.[0]?.opts || [];
     if (!os.length) return null;
-    if (!x.dl) return os[0];
-    return os.find(o => toMin(o.dep) >= toMin(os[0].dep) + x.dl) || os[os.length - 1];
+    const b = window.SW?.bestOf ? SW.bestOf(tr, tr.routes[0]) : os[0]; // 帶著行李：不用轉車的那班
+    if (!x.dl) return b;
+    return os.find(o => toMin(o.dep) >= toMin(b.dep) + x.dl && (!tr.bags || !o.chg)) || os.find(o => toMin(o.dep) >= toMin(b.dep) + x.dl) || os[os.length - 1];
   };
 
   // ============================================================

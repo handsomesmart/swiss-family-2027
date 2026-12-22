@@ -177,6 +177,13 @@
   const LIFT = new Set(["", "PB", "GB"]);
   const continuous = os => os.length > 2 && os.every(o => rides(o).every(l => LIFT.has(l.cat || ""))) && os.every((o, i) => !i || (toMin(o.dep) - toMin(os[i - 1].dep)) <= 3);
   const toMin = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  // 帶著行李的那幾段（行程寫「帶著行李」）：建議搭的班次改選不用轉車的那班
+  //  （最早一班直達車比最早那班晚 30 分鐘以內才換；每班都要轉車就照最早那班）。地圖和行程助手也看這個標記
+  for (const d of TRIP.days || []) for (const it of d.items || []) if (it.ride?.id && TR[it.ride.id] && /帶著行李/.test(it.what || "")) TR[it.ride.id].bags = true;
+  const bestOf = (tr, r) => {
+    const os = r?.opts || []; if (!tr?.bags || !os.length) return os[0];
+    const t0 = toMin(os[0].dep); return os.find(o => !o.chg && toMin(o.dep) - t0 <= 30) || os[0];
+  };
 
   const legList = o => `<ol class="legs">${o.legs.map(l => l.walk
     ? `<li class="walk">走路${l.min ? `約 ${l.min} 分鐘` : ""}：${esc(l.from)} → ${esc(l.to)}</li>`
@@ -204,7 +211,7 @@
   const panel = (tr, id) => {
     const routes = tr.routes.filter(r => r.opts.length);
     if (!routes.length) return "";
-    const main = routes[0], best = main.opts[0];
+    const main = routes[0], best = bestOf(tr, main);
     const cont = continuous(main.opts);
     return `<div class="tp">
       <div class="tph">建議搭這班 ${costTag(main.cost)}</div>
@@ -273,7 +280,7 @@
     const r = it?.ride; if (!d) return "";
     if (!r) return ` data-nav-date="${esc(d.date)}"`; // 一般地點：地圖的地點清單先列這一天的
     const tr = r.id && TR[r.id];
-    const dep = tr?.routes?.[0]?.opts?.[0]?.dep || (/^\d{1,2}:\d\d/.exec(it.t || "") || [])[0] || "";
+    const dep = bestOf(tr, tr?.routes?.[0])?.dep || (/^\d{1,2}:\d\d/.exec(it.t || "") || [])[0] || "";
     return ` data-nav-from="${esc(clean(r.from))}" data-nav-date="${esc(d.date)}"${dep ? ` data-nav-time="${esc(dep)}"` : ""}${tr ? ` data-nav-ride="${esc(r.id)}"` : ""}`;
   };
   const ticket = (r, d, it) => {
@@ -671,7 +678,7 @@
   drawConv();
 
   // 給 food.js 共用
-  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls, swissNow };
+  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls, swissNow, bestOf };
 
   // ---------- 分頁切換 ----------
   const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots", "nav"];

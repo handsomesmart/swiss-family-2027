@@ -929,6 +929,7 @@ body:not(.navon) .navsheet{padding-bottom:10px}
 .navgrab,.navsheet [data-nsheet]{touch-action:none}
 .nvpull{font-weight:700}
 .navsheet.open .nvpull{display:none}
+.nvwrap.sheetpeek .navsheet.open .nvpull{display:block} /* 只露出第一張卡片時：提醒往上拉看其他走法 */
 .nvtz{font-size:.72em;font-weight:700;color:var(--soft);white-space:nowrap}
 .nvback2{display:block;width:100%;border:0;background:none;padding:4px 0;font:inherit;font-size:15px;color:var(--soft);cursor:pointer}
 .nvback2 u{color:var(--blue);font-weight:700}

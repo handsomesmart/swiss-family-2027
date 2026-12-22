@@ -304,7 +304,7 @@
         <h3>台灣政府的急難協助</h3>
         <p class="twhow">急難時先打負責這一區的辦事處；打不通再打另一個，或全球免付費專線</p>
         ${offs.map((o, i) => `<div class="twoff${i ? "" : " here"}" data-off="${o.id}">
-          <div class="twh"><b>${esc(o.t)}</b>${i ? "" : `<span class="tag today">${trip ? "現在負責這一區" : "第一站負責這一區"}</span>`}</div>
+          <div class="twh"><b>${esc(o.t)}</b>${i ? "" : `<span class="tag today">${trip ? "你們現在在這一區" : "第一站在這一區"}</span>`}</div>
           <small>負責：${esc(o.area)}</small>
           <a class="twsos" href="${tel(o.sos)}"><span>🆘 急難電話</span><b>${esc(o.sos)}</b><small>${esc(o.sosNote)}</small></a>
           <a class="twtel" href="${tel(o.n)}"><span>上班時間</span><b>${esc(o.n)}</b></a>

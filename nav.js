@@ -771,11 +771,10 @@
     return { left: n - next, next: ps[next] };
   };
   const wllA = xy => { const p = wll(xy[0], xy[1]); return [p.lat, p.lon]; };
-  // 下車提醒：每一段只震動一次
+  // 下車提醒：每一段只跳一次畫面提示（iPhone 不支援震動，所以不震動）
   const alerted = new Set();
   const alertOff = (x, l) => {
     const k = `${x.id}|${l.t}|${l.ta}`; if (alerted.has(k)) return; alerted.add(k);
-    try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch {}
     toast(`🔔 下一站下車：${l.t}`);
   };
   const liveFor = (o, d, clk) => {
@@ -888,7 +887,7 @@
   const ME = { me: true };
   let from = ME, dest = null, when = null, stage = "browse", started = false, chosen = null, sel = null, cards = null;
   let plan = null, riding = null, me = null, heading = null, lastPlan = 0, pop = null, pickField = null, mapPick = null;
-  let gpsErr = "", sheetOpen = false, sheetFull = false, lastMode = "", atStart = false;
+  let gpsErr = "", sheetOpen = false, sheetFull = false, sheetPeek = false, lastMode = "", atStart = false;
   // sheetTouched：這一趟比較交通方式，使用者有沒有自己拉過／點過資訊卡（沒有的話一律先打開到一半，像 Apple 地圖）
   let sheetTouched = false;
   // topOpen：起訖都選好後上方收成一行，點了才展開；autoFit：使用者還沒自己拖曳／縮放時，自動把路線放進畫面
@@ -1200,10 +1199,11 @@
   const gmapsP = () => navigator.onLine !== false ? `<p class="navg"><a href="${esc(gmapsLink())}" target="_blank" rel="noopener">有網路時也可以改用 Google 地圖 ↗</a></p>` : "";
 
   // ---------- 計畫 ----------
-  // 導航中螢幕不要自動變暗、鎖起來（Screen Wake Lock；不支援的手機就照原本）
+  // 走路導航時螢幕不要自動變暗、鎖起來（Screen Wake Lock；不支援的手機就照原本）
+  //  坐在車上（坐車模式）不需要一直看，照手機平常的設定變暗；下車換回走路就再亮著
   let wl = null, wlBusy = false;
   const syncWake = async () => {
-    const want = location.hash === "#nav" && !document.hidden && stage === "go" && (started || !!riding);
+    const want = location.hash === "#nav" && !document.hidden && stage === "go" && started && !riding;
     if (wlBusy) return; wlBusy = true;
     try {
       if (want && !wl && navigator.wakeLock) { wl = await navigator.wakeLock.request("screen"); wl.addEventListener("release", () => { wl = null; }); }
@@ -1220,7 +1220,8 @@
     if (stage === "browse") { drawBrowse(); checkArea(); draw(); return; }
     if (!dest) { stage = "browse"; drawTop(); drawBrowse(); draw(); return; }
     if (stage === "compare") { cards = computeCards(); drawCards(); if (autoFit) fitRoute(); draw(); return; }
-    plan = computePlan(); drawInfo(); if (autoFit && cardMode()) fitRoute(); draw();
+    const rd = !!riding; plan = computePlan(); if (rd !== !!riding) syncWake(); // 到站自動換回走路：螢幕再亮著
+    drawInfo(); if (autoFit && cardMode()) fitRoute(); draw();
   };
   // 存好的時刻表和即時查詢都沒有行程上那班車（例如 Rigi 搭船經 Vitznau，查詢只會給比較快的火車）：
   //  直接用行程交通卡上寫的那班車（站名、時間、月台都一樣）
@@ -1256,14 +1257,18 @@
     // 從行程點進來：行程上那班車一定要列出來，而且當成推薦（即時查詢不一定會給同一條路線，例如 Rigi 的船）
     const pl = planned && planned.date === c.key ? planned.min : null;
     let list = t.opts.slice(), pm = null;
+    // 帶著行李的那幾段（app.js 依行程的「帶著行李」標記）：時間差不多的班次裡，先挑不用轉車的
+    const bags = pl != null && !!(typeof TRANSIT !== "undefined" && TRANSIT[planned.ride]?.bags);
     if (pl != null) {
-      const near = xs => xs.filter(x => x.dep >= pl - 1 && x.dep <= pl + 8).sort((a, b) => Math.abs(a.dep - pl) - Math.abs(b.dep - pl))[0];
+      const near = xs => xs.filter(x => x.dep >= pl - 1 && x.dep <= pl + 8).sort((a, b) => (bags ? (a.c.c ? 1 : 0) - (b.c.c ? 1 : 0) : 0) || Math.abs(a.dep - pl) - Math.abs(b.dep - pl))[0];
       const sameRide = (x, y) => x.c.d === y.c.d && x.c.a === y.c.a;
       pm = near(saved.opts || []) || near(list) || fromRide(planned.ride, pl, o, dest) || null;
       if (pm) { const dup = list.find(x => sameRide(x, pm)); if (dup) pm = dup; else list = [...list, pm].sort((a, b) => a.dep - b.dep); }
     }
     const i0 = pm ? Math.max(0, list.indexOf(pm) - 1) : 0;
-    const opts = list.slice(i0, i0 + 3).map(x => ({ ...x, start: x.dep - x.wa, total: x.eta - (x.dep - x.wa), cost: costOf(x.c, c.key), plan: x === pm }));
+    let shown = list.slice(i0, i0 + 3);
+    if (bags && pm) shown = [pm, ...shown.filter(x => x !== pm)]; // 帶著行李：推薦的直達車放第一張，其他（例如最快但要轉車的）照時間排在後面
+    const opts = shown.map(x => ({ ...x, start: x.dep - x.wa, total: x.eta - (x.dep - x.wa), cost: costOf(x.c, c.key), plan: x === pm }));
     let rec = null;
     const po = opts.find(x => x.plan);
     if (po) rec = po.id;
@@ -1362,8 +1367,16 @@
     $("navsheet").classList.toggle("open", sheetOpen);
     sizeSheet();
   };
-  const setSheet = (open, fullH = false) => { sheetOpen = open; sheetFull = open && fullH; $("navsheet").classList.toggle("open", open); sizeSheet(); };
-  // 資訊卡像 Apple 地圖一樣有三種高度：收起（只看摘要）、一半、幾乎全螢幕（上面留一點地圖）
+  const setSheet = (open, fullH = false) => { sheetOpen = open; sheetFull = open && fullH; sheetPeek = false; $("navsheet").classList.toggle("open", open); sizeSheet(); };
+  // 高度分四段：0 收起、1 只露出第一張卡片（只有比較交通方式時）、2 一半、3 幾乎全螢幕
+  const lvl = () => !sheetOpen ? 0 : sheetFull ? 3 : sheetPeek && stage === "compare" ? 1 : 2;
+  const setLvl = n => {
+    n = Math.max(0, Math.min(3, n));
+    sheetOpen = n > 0; sheetFull = n === 3; sheetPeek = n === 1;
+    $("navsheet").classList.toggle("open", sheetOpen); sizeSheet();
+  };
+  const stepLvl = dir => { let n = lvl() + dir; if (n === 1 && stage !== "compare") n += dir; setLvl(n); };
+  // 資訊卡像 Apple 地圖一樣有幾種高度：收起（只看摘要）、只露出第一張卡片、一半、幾乎全螢幕（上面留一點地圖）
   //  打開時高度固定，下面的班次清單才有地方捲動（字體放大時 zoom 會把 px 乘上 1.15，所以先除掉）
   const sizeSheet = () => {
     const el = $("navsheet"), w = $("nvwrap"); if (!el || !w) return;
@@ -1374,12 +1387,24 @@
     el.style.maxHeight = "";
     if (!sheetOpen) { el.style.height = ""; return; }
     const H = w.clientHeight || innerHeight, top = $("nvtop")?.offsetHeight || 0, ban = $("navban")?.offsetHeight || 0;
-    const h = full ? H - top - ban - 56 : Math.max(260, Math.min(H * 0.58, H - top - ban - 190)); // 地圖至少留 200px
+    let h = full ? H - top - ban - 56 : Math.max(260, Math.min(H * 0.58, H - top - ban - 190)); // 地圖至少留 200px
+    w.classList.toggle("sheetpeek", lvl() === 1);
+    if (lvl() === 1) {
+      // 只露出第一張卡片：量第一張卡片的底到資訊卡頂端（畫面上的 px，字體放大時已經乘過 1.15）
+      const m = $("navinfo"), c1 = m?.querySelector(".nvcards > .nvcard, .nvcards > .nvwait, .nvcards > .nvfar"), st = el.getBoundingClientRect().top;
+      if (c1) { const cb = c1.getBoundingClientRect().bottom; if (cb > st) h = cb - st + m.scrollTop + 14 * z; }
+      // 地圖沒被擋住的部分至少佔畫面 40%（卡片太高就停在這裡，卡片裡面可以捲）
+      const mp = map.getBoundingClientRect(), hn = $("nvhint"), t0 = hn && !hn.hidden ? Math.max(mp.top, hn.getBoundingClientRect().bottom) : mp.top;
+      const cap = w.getBoundingClientRect().bottom - t0 - innerHeight * 0.4 - 4;
+      h = Math.max(120 * z, Math.min(h, cap));
+    }
     el.style.height = `${Math.round(h / z)}px`;
   };
   sizeSheet(); addEventListener("resize", sizeSheet);
   // 上面的「從／到」展開或收起時，資訊卡高度跟著重算
-  try { new ResizeObserver(() => sizeSheet()).observe($("nvtop")); } catch {}
+  //  （等下一格再算：在 ResizeObserver 裡直接改高度，地圖跟著變大小，瀏覽器會報「ResizeObserver loop」）
+  let szRaf = 0;
+  try { new ResizeObserver(() => { cancelAnimationFrame(szRaf); szRaf = requestAnimationFrame(sizeSheet); }).observe($("nvtop")); } catch {}
   // 往下拉收起、往上拉展開（拉手、摘要列）；移動很少就當成點一下
   let drag = null, dragEnd = 0;
   {
@@ -1399,9 +1424,9 @@
       const d = drag; drag = null; el.style.transform = "";
       if (!d.on) return;
       dragEnd = Date.now(); sheetTouched = true;
-      // 往下拉：全螢幕 → 一半 → 收起；往上拉：收起 → 一半 → 全螢幕
-      if (d.dy > 30 && sheetOpen) setSheet(sheetFull && d.dy < 220, false);
-      else if (d.dy < -30) setSheet(true, sheetOpen);
+      // 往下拉：全螢幕 → 一半 → 第一張卡片 → 收起（拉很多就直接收起）；往上拉反過來
+      if (d.dy > 30 && sheetOpen) { if (d.dy >= 220) setLvl(0); else stepLvl(-1); }
+      else if (d.dy < -30) stepLvl(1);
     };
     addEventListener("pointerup", end); addEventListener("pointercancel", end); // 聽整個視窗：用滑鼠拖出資訊卡外也收得到
   }
@@ -1429,8 +1454,8 @@
       const d = t; t = null; el.style.transform = "";
       if (!d.on) return;
       dragEnd = Date.now(); sheetTouched = true;
-      if (d.on === "down" && d.dy > 60) setSheet(sheetFull && d.dy < 220, false);
-      else if (d.on === "up" && d.dy < -40) { setSheet(true, true); m.scrollTop = 0; }
+      if (d.on === "down" && d.dy > 60) { if (d.dy >= 220) setLvl(0); else stepLvl(-1); }
+      else if (d.on === "up" && d.dy < -40) { stepLvl(1); m.scrollTop = 0; }
     };
     m.addEventListener("touchend", fin); m.addEventListener("touchcancel", fin);
   }
@@ -1471,11 +1496,11 @@
           <em class="nvslack${x.slack < 2 && !c.set ? " hurry" : ""}">走到 ${esc(x.a.n)} 約 ${fmtM(x.wa)}，${x.slack < 2 && !c.set ? "要快一點" : `${hm(Math.floor(x.start))}${tz} 前出門就來得及${c.set ? "" : `（還有 ${Math.round(x.slack)} 分鐘）`}`}</em>
         </button>`).join("");
       const sbbL = navigator.onLine !== false && !S.IN_CLAUDE && inSwiss(dest) ? `・<a href="${esc(sbbWeb(k.o, dest))}" target="_blank" rel="noopener">SBB 看誤點 ↗</a>` : "";
-      const src = k.opts.length ? `<p class="note">${k.live ? "🟢 即時時刻表（SBB）" : `📦 事先存好的班次（${k.t.est ? `沒有存 ${md(c.key)} 的，用 ${md(k.t.date)} 的時刻表估計` : md(k.t.date)}）`}${k.lvBusy ? "・正在查即時班次…" : ""}${sbbL}</p>` : k.lvBusy ? `<p class="note">正在查即時班次…</p>` : "";
+      const src = k.opts.length ? `<p class="note">${k.live ? "🟢 即時時刻表（SBB）" : `📦 事先存好的班次（${k.t.est ? `沒有存 ${md(c.key)} 的，用 ${md(k.t.date || c.key)} 的時刻表估計` : md(k.t.date || c.key)}）`}${k.lvBusy ? "・正在查即時班次…" : ""}${sbbL}</p>` : k.lvBusy ? `<p class="note">正在查即時班次…</p>` : "";
       const arrow = k.arrow ? `<div class="nvfar"><b>🧭 這裡沒有路線</b><small>${inSwiss(k.o) ? "附近沒有存街道地圖，也沒有存到班次。" : "目的地離你太遠，走路不適合。"}可以看直線方向走：</small></div><button type="button" class="btn big ghost" data-ncard="arrow">🧭 看方向（直線 ${fmtD(k.sd)}）</button>${inSwiss(k.o) ? sbbBtns(k.o, dest) : ""}` : "";
       more = `${walkCard}${tCards}${src}${arrow}${!k.walk && !k.fetching && k.opts.length ? `<p class="note">走路沒有路線（太遠或沒有存街道地圖）。</p>` : ""}`;
     }
-    if (!sheetTouched) sheetOpen = true; // 第一次從行程點進來時，資訊卡有時會是收起的：還沒動過就一律打開
+    if (!sheetTouched) { sheetOpen = true; sheetFull = false; sheetPeek = true; } // 還沒動過：一律打開到只露出第一張卡片（第一次從行程點進來時，資訊卡有時會是收起的）
     sheet(head, `<div class="nvcards">${more}</div>${gmapsP()}${FOOT}`);
   };
   const legsHTML = (c, a, wa, wb) => {
@@ -1555,7 +1580,7 @@
       more = `<div class="nvprog" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div class="nvprt"><b>${esc(nx.f)}</b><b>${esc(nx.t)}</b></div><div class="nvbar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="nvprt"><small>${esc(nx.fd)}</small><small>${sl?.next && sl.left > 1 ? `下一站 ${esc(sl.next[2])}` : ""}</small><small>${esc(nx.ta)}</small></div></div>
         ${legsHTML(x.c, x.a, x.wa, x.wb)}
         <button type="button" class="btn big" data-nleave>我下車了</button>
-        <p class="note">快到要下車的那一站，手機會震動提醒（網站要開著）。${o ? "" : "車廂裡收不到 GPS 時，地圖上的 🚆 是照時刻表估計的位置。"}靠近 ${esc(x.b.n)} 時會自動換成走路路線。</p>`;
+        <p class="note">${o ? "" : "車廂裡收不到 GPS 時，地圖上的 🚆 是照時刻表估計的位置。"}靠近 ${esc(x.b.n)} 時會自動換成走路路線。</p>`;
     } else if (mode === "far") {
       ban = banner(emo("🚆"), "太遠了，請搭車", `直線 ${fmtD(plan.sd)}`);
       sum = stat(...dParts(plan.sd)) + `<div class="nst wide"><b>請搭車</b><small>手機裡沒有存這段班次</small></div>`;
@@ -2166,7 +2191,6 @@
   };
   const longAt = (sx, sy) => {
     const [x, y] = toW(sx, sy), c = wll(x, y);
-    if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
     openPop({ id: "", n: "地圖上選的位置", lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), k: "pin" }); draw();
   };
   const startPan = (w, x, y) => { gmode = "pan"; pinch = null; view.follow = false; autoFit = false; pan = { w, v: [{ t: performance.now(), x, y }] }; };
@@ -2288,7 +2312,7 @@
     const off = r && started ? progress(r, me).off : 0;
     const offRoute = r && off > Math.max(40, me.acc) && Date.now() - lastPlan > 4000;
     // 走錯路：重新規劃，並告訴他一聲（20 秒內只說一次）
-    if (offRoute && Date.now() - rerouteAt > 20000) { rerouteAt = Date.now(); toast("走錯了，已重新規劃路線"); try { navigator.vibrate?.(80); } catch {} }
+    if (offRoute && Date.now() - rerouteAt > 20000) { rerouteAt = Date.now(); toast("走錯了，已重新規劃路線"); }
     if (offRoute || Date.now() - lastPlan > 20000 || plan?.mode === "wait" || plan?.mode === "ride" || plan?.away) replan();
     else { drawInfo(); draw(); }
   };
@@ -2352,13 +2376,13 @@
     }
     else if (ds.ncard) pickCard(ds.ncard);
     else if (ds.nclear != null) endNav();
-    else if (ds.nedit != null) { if (stage === "go") { stage = "compare"; resetTrip(); sheetOpen = true; autoFit = true; } topOpen = true; drawTop(); replan(); }
+    else if (ds.nedit != null) { if (stage === "go") { stage = "compare"; resetTrip(); sheetOpen = true; sheetFull = false; sheetPeek = true; autoFit = true; } topOpen = true; drawTop(); replan(); }
     else if (ds.nfold != null) { topOpen = false; drawTop(); }
     else if (ds.ncmp != null) { stage = "compare"; resetTrip(); sheetOpen = true; sheetTouched = false; topOpen = false; autoFit = true; drawTop(); replan(); }
     else if (ds.nstart != null) { started = true; lastMode = ""; replan(); if (here()) { view.follow = true; view.s = Math.max(view.s, 1.2); draw(); } }
     else if (ds.nfromme != null) { from = ME; started = true; lastMode = ""; drawTop(); replan(); }
     else if (ds.nend != null) endNav();
-    else if (ds.nsheet != null) { if (Date.now() - dragEnd < 400) return; sheetTouched = true; setSheet(!sheetOpen || sheetFull); }
+    else if (ds.nsheet != null) { if (Date.now() - dragEnd < 400) return; sheetTouched = true; if (!sheetOpen) setLvl(stage === "compare" ? 1 : 2); else if (sheetFull) setLvl(2); else setLvl(0); }
     else if (ds.nfrom) { const p = D.places.find(x => x.id === ds.nfrom); if (p) setField("from", { place: p }); }
     else if (ds.nride != null && plan?.mode === "transit") { riding = plan.pick; replan(); toast("祝一路順風！快到站時記得準備下車"); }
     else if (ds.nleave != null) { riding = null; replan(); }
@@ -2412,7 +2436,7 @@
       planned = opt.from && date && t != null ? { date, min: t, ride: opt.ride || null } : null;
       if (planned) replan();
       drawWhen(true); // 日期時間欄一定要換成這次的（不然會停在上一次點的那天）
-      setTimeout(() => { if (stage === "compare" && !sheetTouched && !sheetOpen) setSheet(true); }, 800);
+      setTimeout(() => { if (stage === "compare" && !sheetTouched && !sheetOpen) setLvl(1); }, 800);
     }
     else {
       openPick("to");
