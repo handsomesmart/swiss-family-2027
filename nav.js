@@ -1054,7 +1054,7 @@
     document.body.classList.toggle("navfull", full && location.hash === "#nav");
     const b = $("navctl").querySelector("[data-nfull]");
     b.innerHTML = full ? FULL_ICON.on : FULL_ICON.off; b.setAttribute("aria-pressed", full); b.setAttribute("aria-label", full ? "離開全螢幕" : "全螢幕看地圖"); b.title = full ? "離開全螢幕" : "全螢幕";
-    resize(); draw();
+    resize(); draw(); S.overlay?.sync();
   };
   const syncCls = () => {
     if (full && stage !== fullStage) setFull(false);
@@ -1066,6 +1066,7 @@
     const comp = stage === "go" && started, cb = $("navctl").querySelector("[data-ncomp]");
     cb.hidden = !comp;
     if (!comp && view.headUp) { view.headUp = false; view.rot = 0; cb.classList.remove("on"); draw(); }
+    S.overlay?.sync();
   };
   // 要放進畫面的點：起點、終點、路線、上下車站
   const fitPts = () => {
@@ -1605,6 +1606,8 @@
     const b = bearing(o, dest), rel = heading != null ? b - heading : b;
     el.style.transform = `rotate(${rel}deg)`;
   };
+  // 回到比較交通方式
+  const toCompare = () => { stage = "compare"; resetTrip(); sheetOpen = true; sheetTouched = false; topOpen = false; autoFit = true; drawTop(); replan(); };
   // 結束：回到看地圖，「從」回到我的位置
   //  畫面：真正導航過 → 以我的位置為中心（城市大小）；從看地圖進來 → 回到原本的畫面；從別頁的導航按鈕進來 → 今天住的城市
   const endNav = () => {
@@ -1618,6 +1621,14 @@
     browseView = null;
     drawTop(); replan();
   };
+
+  // ---------- 手機的返回鍵：一步一步退（選地點 → 地圖；導航 → 比較交通方式 → 看地圖），不是直接離開這一頁 ----------
+  //  從行程點進來的（browseView 是空的）不攔：按返回就回到行程
+  const onNav = () => location.hash === "#nav";
+  S.overlay?.add({ on: () => onNav() && stage !== "browse" && !!browseView, close: () => { if (stage === "go" && dest?.k !== "wc") toCompare(); else endNav(); } });
+  S.overlay?.add({ on: () => onNav() && !!mapPick, close: () => { mapPick = null; hint(null); } });
+  S.overlay?.add({ on: () => onNav() && full, close: () => setFull(false) });
+  S.overlay?.add({ el: $("nvpick"), close: closePick });
 
   // ---------- 小提示（地圖上方一行） ----------
   const hint = (txt, btn) => {
@@ -2361,7 +2372,7 @@
     else if (ds.npback != null) closePick();
     else if (ds.npme != null) setField("from", ME);
     else if (ds.npmap != null) { const f = pickField; closePick(); mapPick = f; closePop(); hint(`在地圖上點一下要${f === "from" ? "出發" : "去"}的地方`, `<button type="button" class="nvhx" data-npmapx>取消</button>`); }
-    else if (ds.npmapx != null) { mapPick = null; hint(null); }
+    else if (ds.npmapx != null) { mapPick = null; hint(null); S.overlay?.sync(); }
     else if (ds.nsaved) { const [k, i] = ds.nsaved.split(":"), q = getL(k)[+i]; if (q) setField(pickField || "to", liveP(q)); }
     else if (ds.nfav != null && dest) { toggleFav(dest); drawCards(); }
     else if (ds.npfav != null && pop) { toggleFav(pop.p); $("navpop").dataset.k = ""; drawPop(); }
@@ -2378,7 +2389,7 @@
     else if (ds.nclear != null) endNav();
     else if (ds.nedit != null) { if (stage === "go") { stage = "compare"; resetTrip(); sheetOpen = true; sheetFull = false; sheetPeek = true; autoFit = true; } topOpen = true; drawTop(); replan(); }
     else if (ds.nfold != null) { topOpen = false; drawTop(); }
-    else if (ds.ncmp != null) { stage = "compare"; resetTrip(); sheetOpen = true; sheetTouched = false; topOpen = false; autoFit = true; drawTop(); replan(); }
+    else if (ds.ncmp != null) toCompare();
     else if (ds.nstart != null) { started = true; lastMode = ""; replan(); if (here()) { view.follow = true; view.s = Math.max(view.s, 1.2); draw(); } }
     else if (ds.nfromme != null) { from = ME; started = true; lastMode = ""; drawTop(); replan(); }
     else if (ds.nend != null) endNav();

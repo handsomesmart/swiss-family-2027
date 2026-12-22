@@ -14,8 +14,9 @@
   const CURS = ["CHF", "EUR", "TWD"];
   const SIGN = { CHF: "CHF ", EUR: "€", TWD: "NT$" };
 
-  let list = store.get(K.list, []);          // 從試算表拿到的
-  let queue = store.get(K.q, []);            // 還沒上傳的：{op:"add", item} / {op:"del", id}
+  const fix = l => l.map(x => ({ ...x, amount: Number(x.amount) || S.parseAmt(x.amount) || 0 })); // 試算表偶爾會把金額給成文字，加總會變成接字串
+  let list = fix(store.get(K.list, []));     // 從試算表拿到的
+  let queue = store.get(K.q, []);            // 還沒上傳的：{op:"add", item, sent 送過但沒收到回應} / {op:"del", id}
   let rate = store.get(K.rate, { TWD: 38, EUR: 1.07, at: "" }); // 1 CHF = ? 台幣 / 歐元
   let syncAt = store.get(K.at, "");
   let cur = "CHF", cat = "餐飲", busy = false, armed = null;
@@ -45,12 +46,15 @@
 
   // ---------- 同步 ----------
   const call = async body => {
-    const r = body
-      ? await fetch(API, { method: "POST", body: JSON.stringify({ ...body, t: LG.token }) }) // text/plain，不會觸發跨網域預檢
-      : await fetch(`${API}?t=${encodeURIComponent(LG.token || "")}`);
-    const d = await r.json();
-    if (!d.ok || !Array.isArray(d.list)) throw new Error(d.error || "bad");
-    return d.list;
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 30000); // 山上訊號差時不要一直卡在「同步中」
+    try {
+      const r = body
+        ? await fetch(API, { method: "POST", body: JSON.stringify({ ...body, t: LG.token }), signal: ac.signal }) // text/plain，不會觸發跨網域預檢
+        : await fetch(`${API}?t=${encodeURIComponent(LG.token || "")}`, { signal: ac.signal });
+      const d = await r.json();
+      if (!d.ok || !Array.isArray(d.list)) throw new Error(d.error || "bad");
+      return fix(d.list);
+    } finally { clearTimeout(to); }
   };
   // 新增和刪除分開送：每一步成功就馬上把那幾筆從 queue 拿掉，下一步失敗時才不會重送造成重複
   let failed = false;
@@ -60,9 +64,14 @@
     if (!API || busy) return;
     busy = true; status("同步中…");
     try {
+      // 上次送出去了、但沒收到回應：可能其實已經記進試算表了，先看一次帳本，已經有的就不要再送（不然會變兩筆）
+      if (queue.some(q => q.op === "add" && q.sent)) {
+        list = await call(); store.set(K.list, list);
+        const ids = new Set(list.map(x => x.id)); drop(queue.filter(q => q.op === "add" && ids.has(q.item.id)));
+      }
       const addOps = queue.filter(q => q.op === "add"), delOps = queue.filter(q => q.op === "del");
       if (addOps.length) {
-        addOps.forEach(q => inflight.add(q));
+        addOps.forEach(q => { inflight.add(q); q.sent = true; }); store.set(K.q, queue);
         try { list = await call({ op: "add", items: addOps.map(q => q.item) }); } finally { addOps.forEach(q => inflight.delete(q)); }
         store.set(K.list, list); drop(addOps);
       }
@@ -117,11 +126,11 @@
       const sub = xs.reduce((s, x) => s + toCHF(x), 0);
       return `<div class="lgday"><h4>${esc(+d.slice(5, 7) + "/" + +d.slice(8))}<small>${chf(sub)}</small></h4>
         ${xs.map(x => `<div class="lgrow ${x.pending ? "pend" : ""}">
-          <div class="lgi"><b>${esc(x.item || x.cat)}</b><small>${esc(x.cat)}${x.pending ? "・未上傳" : ""}</small></div>
+          <button type="button" class="lgi" data-edit="${esc(x.id)}" aria-label="修改 ${esc(x.item || x.cat)}"><b>${esc(x.item || x.cat)}</b><small>${esc(x.cat)}${x.pending ? "・未上傳" : ""}</small></button>
           <div class="lga">${esc(SIGN[x.cur] || "")}${f2(x.amount)}${x.cur !== "CHF" ? `<small>${chf(toCHF(x))}</small>` : ""}</div>
           <button type="button" class="lgdel ${armed === x.id ? "on" : ""}" data-del="${esc(x.id)}" aria-label="刪除">${armed === x.id ? "確定刪除" : "✕"}</button>
         </div>`).join("")}</div>`;
-    }).join("");
+    }).join("") + (all.length ? `<p class="note">點一下項目可以修改。</p>` : "");
     status();
   };
 
@@ -135,28 +144,55 @@
   window.addEventListener("hashchange", fresh);
   $("lgcur").innerHTML = CURS.map(c => `<button type="button" data-c="${c}" class="${c === cur ? "on" : ""}">${c === "TWD" ? "台幣" : c === "EUR" ? "歐元" : c}</button>`).join("");
   $("lgcats").innerHTML = CATS.map(c => `<button type="button" data-k="${c}" class="${c === cat ? "on" : ""}">${c}</button>`).join("");
-  $("lgcur").addEventListener("click", e => { const b = e.target.closest("[data-c]"); if (!b) return; cur = b.dataset.c; $("lgcur").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
-  $("lgcats").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (!b) return; cat = b.dataset.k; $("lgcats").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
+  const setCur = c => { cur = c; $("lgcur").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.c === c)); };
+  const setCat = k => { cat = k; $("lgcats").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.k === k)); };
+  $("lgcur").addEventListener("click", e => { const b = e.target.closest("[data-c]"); if (b) setCur(b.dataset.c); });
+  $("lgcats").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) setCat(b.dataset.k); });
+
+  // 修改一筆：把資料放回上面的表單；存的時候記一筆新的、刪掉舊的（試算表只有新增和刪除）
+  let edit = null;
+  const setEdit = x => {
+    edit = x;
+    $("lgform").classList.toggle("editing", !!x);
+    $("lgform").querySelector("h3").textContent = x ? "修改這一筆" : "記一筆";
+    $("lgform").querySelector("[type=submit]").textContent = x ? "存起來" : "記下來";
+    $("lgcancel").hidden = !x;
+    $("lgamt").value = x ? String(x.amount) : ""; $("lgitem").value = x?.item || ""; $("lgmsg").textContent = "";
+    if (x) { setCur(CURS.includes(x.cur) ? x.cur : "CHF"); setCat(CATS.includes(x.cat) ? x.cat : "其他"); if (/^\d{4}-\d\d-\d\d$/.test(x.date || "")) $("lgdate").value = x.date; }
+    else { iso = today(); $("lgdate").value = iso; }
+  };
+  $("lgcancel").addEventListener("click", () => setEdit(null));
 
   $("lgform").addEventListener("submit", e => {
     e.preventDefault();
     const amount = S.parseAmt($("lgamt").value);
     if (!(amount > 0)) { $("lgamt").focus(); $("lgmsg").textContent = "請輸入金額。"; return; }
     const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), date: (fresh(), $("lgdate").value || iso), item: $("lgitem").value.trim(), amount, cur, cat };
+    const was = edit, txt = `${item.item || cat} ${SIGN[cur]}${f2(amount)}`;
+    if (was) remove(was.id);
     queue.push({ op: "add", item }); store.set(K.q, queue);
-    $("lgamt").value = ""; $("lgitem").value = "";
-    $("lgmsg").textContent = `已記下：${item.item || cat} ${SIGN[cur]}${f2(amount)}`;
+    if (was) setEdit(null); else { $("lgamt").value = ""; $("lgitem").value = ""; }
+    $("lgmsg").textContent = `${was ? "已改成" : "已記下"}：${txt}`;
+    window.TOAST?.(`✓ ${was ? "已改成" : "已記下"} ${txt}`);
+    document.activeElement?.blur?.(); // 收起鍵盤，才看得到記好的結果
     draw(); sync();
   });
 
+  const remove = id => {
+    const qi = queue.findIndex(q => q.op === "add" && q.item.id === id);
+    // 還沒送出去的直接拿掉；送過的（包括沒收到回應的）要排一筆刪除
+    if (qi >= 0 && !inflight.has(queue[qi]) && !queue[qi].sent) queue.splice(qi, 1); else queue.push({ op: "del", id });
+  };
   $("lglist").addEventListener("click", e => {
+    const ed = e.target.closest("[data-edit]");
+    if (ed) { const x = view().find(v => v.id === ed.dataset.edit); if (x) { setEdit(x); $("lgform").scrollIntoView({ block: "start", behavior: "smooth" }); } return; }
     const b = e.target.closest("[data-del]");
     if (!b) return;
     const id = b.dataset.del;
     if (armed !== id) { armed = id; draw(); setTimeout(() => { if (armed === id) { armed = null; draw(); } }, 4000); return; }
     armed = null;
-    const qi = queue.findIndex(q => q.op === "add" && q.item.id === id);
-    if (qi >= 0 && !inflight.has(queue[qi])) queue.splice(qi, 1); else queue.push({ op: "del", id });
+    if (edit?.id === id) setEdit(null);
+    remove(id);
     store.set(K.q, queue); draw(); sync();
   });
   $("lgsync").addEventListener("click", sync);
