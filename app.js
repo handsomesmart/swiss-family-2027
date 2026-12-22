@@ -7,11 +7,6 @@
   const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
   const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
   const wd = s => WEEK[parse(s).getDay()];
-  const now = new Date();
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const daysLeft = Math.round((parse(T.depart || T.start) - today0) / 864e5);
-  const during = todayKey >= T.start && todayKey <= T.end;
 
   const mapQ = q => `https://www.google.com/maps/search/?api=1&query=${enc(q)}`;
   const dirQ = (a, b) => `https://www.google.com/maps/dir/?api=1&origin=${enc(a)}&destination=${enc(b)}&travelmode=transit`;
@@ -44,9 +39,6 @@
   // ---------- 首頁 ----------
   $("title").textContent = T.title;
   $("meta").textContent = `${T.dates}・家族冬季旅行`;
-  if (daysLeft > 0) $("count").innerHTML = `<span class="count">還有 ${daysLeft} 天出發</span>`;
-  else if (daysLeft === 0) $("count").innerHTML = `<span class="count">今天出發，一路平安！</span>`;
-  else if (during) $("count").innerHTML = `<span class="count">旅行第 ${Math.round((today0 - parse(T.start)) / 864e5) + 1} 天</span>`;
 
   // 有 cover.jpg 就換成照片
   const cover = new Image();
@@ -55,14 +47,11 @@
   // Netlify 版的照片在加密資料裡（COVER），其他情況讀 cover.jpg
   cover.src = typeof COVER !== "undefined" ? COVER : "cover.jpg";
 
-  const todayDay = T.days.find(d => d.date === todayKey);
   const coldest = T.days.reduce((a, b) => (b.wx.low < a.wx.low ? b : a));
 
   $("homebody").innerHTML = `
     <div id="alerts"></div>
-    ${todayDay ? `<div class="box today"><div class="k">今天 ${md(todayDay.date)}（${wd(todayDay.date)}）</div>
-      <h3 style="font-size:24px;margin:4px 0 12px">${esc(todayDay.title)}</h3>
-      <a class="btn" href="#days" data-jump="${todayDay.date}">看今天的行程</a></div>` : ""}
+    <div id="todaybox"></div>
     <button type="button" class="box a2card" id="a2btn">
       <img src="icon-180.png" alt="" width="56" height="56">
       <span><b>加到手機桌面</b><small>以後點桌面上的「瑞士」就能打開，不用找網址</small></span>
@@ -421,9 +410,8 @@
   const todo = '<span class="todo">待補</span>';
   $("staylist").innerHTML = T.stays.map(s => {
     const nights = Math.round((parse(s.to) - parse(s.from)) / 864e5);
-    const here = todayKey >= s.from && todayKey < s.to;
     return `
-    <div class="stay ${here ? "now" : ""}">
+    <div class="stay" data-from="${s.from}" data-to="${s.to}">
       <div class="sh"><b>${esc(s.city)}</b><span>${md(s.from)}（${wd(s.from)}）– ${md(s.to)}（${wd(s.to)}）・${nights} 晚</span></div>
       <dl>
         <dt>名稱</dt><dd>${s.name ? esc(s.name) : todo}</dd>
@@ -438,25 +426,54 @@
     </div>`;
   }).join("");
 
+  // ---------- 跟著日期變的部分：倒數、首頁的「今天」、現在住哪裡 ----------
+  // 網頁常常一開就放好幾天，所以每半分鐘、每次切回來都重算。
+  // 出發前的倒數用手機的日期（人在台灣）；旅行中一律用瑞士日期，和「行程」頁一樣。
+  const drawDate = () => {
+    const n = new Date(), z = swissNow().key;
+    const left = Math.round((parse(T.depart || T.start) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+    const during = z >= T.start && z <= T.end;
+    const cnt = left > 0 ? `還有 ${left} 天出發` : left === 0 ? "今天出發，一路平安！" : during ? `旅行第 ${(T.days.findIndex(x => x.date === z) + 1) || Math.round((parse(z) - parse(T.start)) / 864e5) + 1} 天` : ""; // 和「行程」頁的第幾天同一種算法
+    if ($("count").textContent !== cnt) $("count").innerHTML = cnt ? `<span class="count">${cnt}</span>` : "";
+    const box = $("todaybox"), d = T.days.find(x => x.date === z), k = d ? d.date : "";
+    if (box && box.dataset.d !== k) {
+      box.dataset.d = k;
+      box.innerHTML = d ? `<div class="box today"><div class="k">今天 ${md(d.date)}（${wd(d.date)}）</div>
+        <h3 style="font-size:24px;margin:4px 0 12px">${esc(d.title)}</h3>
+        <a class="btn" href="#days" data-jump="${d.date}">看今天的行程</a></div>` : "";
+    }
+    document.querySelectorAll("#staylist .stay").forEach(e => e.classList.toggle("now", z >= e.dataset.from && z < e.dataset.to));
+  };
+  drawDate();
+  setInterval(drawDate, 30e3);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") drawDate(); });
+
   // ---------- 行李 ----------
   let checked = new Set(store.get("swiss27-pack", []));
   let custom = store.get("swiss27-custom", []);
 
-  const drawPack = () => {
-    const groups = [...T.packing];
-    if (custom.length) groups.push({ group: "自己加的", items: custom, mine: true });
+  const packGroups = () => custom.length ? [...T.packing, { group: "自己加的", items: custom, mine: true }] : T.packing;
+  // 打勾時只更新數字和進度條，清單不重畫（焦點、捲動位置才不會跑掉）
+  const packCount = () => {
     let all = 0, done = 0;
-    $("packlist").innerHTML = groups.map(g => {
+    const heads = $("packlist").querySelectorAll(".grp h3 small");
+    packGroups().forEach((g, i) => {
       const n = g.items.filter(x => checked.has(g.group + ":" + x)).length;
       all += g.items.length; done += n;
-      return `<div class="grp"><h3>${esc(g.group)}<small>${n} / ${g.items.length}</small></h3>
+      if (heads[i]) heads[i].textContent = `${n} / ${g.items.length}`;
+    });
+    $("bar").style.width = all ? (done / all) * 100 + "%" : "0";
+    $("progtxt").textContent = done === all && all ? `全部準備好了！${done} / ${all}` : `已準備 ${done} / ${all}`;
+  };
+  const drawPack = () => {
+    $("packlist").innerHTML = packGroups().map(g => {
+      return `<div class="grp"><h3>${esc(g.group)}<small></small></h3>
         ${g.items.map(x => {
           const id = g.group + ":" + x;
           return `<label class="chk"><input type="checkbox" data-id="${esc(id)}" ${checked.has(id) ? "checked" : ""}><span>${esc(x)}</span>${g.mine ? `<button class="del" type="button" data-del="${esc(x)}">刪除</button>` : ""}</label>`;
         }).join("")}</div>`;
     }).join("");
-    $("bar").style.width = all ? (done / all) * 100 + "%" : "0";
-    $("progtxt").textContent = done === all && all ? `全部準備好了！${done} / ${all}` : `已準備 ${done} / ${all}`;
+    packCount();
   };
 
   $("packlist").addEventListener("change", e => {
@@ -464,17 +481,17 @@
     if (!id) return;
     e.target.checked ? checked.add(id) : checked.delete(id);
     store.set("swiss27-pack", [...checked]);
-    drawPack();
+    packCount();
   });
   $("packlist").addEventListener("click", e => {
     const x = e.target.dataset.del;
     if (x == null) return;
     e.preventDefault();
-    custom = custom.filter(c => c !== x);
-    checked.delete("自己加的:" + x);
-    store.set("swiss27-custom", custom);
-    store.set("swiss27-pack", [...checked]);
-    drawPack();
+    const at = custom.indexOf(x), id = "自己加的:" + x, was = checked.has(id);
+    if (at < 0) return;
+    const keep = () => { store.set("swiss27-custom", custom); store.set("swiss27-pack", [...checked]); drawPack(); };
+    custom = custom.filter(c => c !== x); checked.delete(id); keep();
+    window.TOAST?.(`已刪除「${x}」`, 5000, { t: "復原", fn: () => { if (custom.includes(x)) return; custom.splice(Math.min(at, custom.length), 0, x); if (was) checked.add(id); keep(); } });
   });
   $("addform").addEventListener("submit", e => {
     e.preventDefault();
@@ -490,9 +507,11 @@
       return;
     }
     clearTimeout(resetArmed); resetArmed = null;
+    const old = checked;
     checked = new Set(); store.set("swiss27-pack", []);
     $("reset").textContent = "全部取消打勾";
     drawPack();
+    window.TOAST?.("已全部取消打勾", 5000, { t: "復原", fn: () => { checked = old; store.set("swiss27-pack", [...checked]); drawPack(); } });
   });
   drawPack();
 
@@ -529,7 +548,7 @@
           const r = list[i], dl = r?.daily;
           if (!dl) return;
           const k = dl.time.indexOf(d.date);
-          const isToday = d.date === todayKey && r.current;
+          const isToday = d.date === swissNow().key && r.current;
           {
             if (k < 0) setWx(d.date, `<div class="wxmeta">出發前 16 天內，這裡會自動顯示當天的天氣預報。</div>`);
             else {
@@ -677,15 +696,87 @@
   window.addEventListener("swiss27-rate", drawConv);
   drawConv();
 
-  // 給 food.js 共用
-  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls, swissNow, bestOf };
+  // ---------- 彈出來的視窗：和手機 App 一樣，返回鍵、Esc 是關掉視窗，不是離開這一頁 ----------
+  //  每個視窗登記一次：on() 回答現在有沒有開著、close() 怎麼關。元素用 hidden 屬性開關的，開關時會自動發現；
+  //  不是用 hidden 開關的（例如地圖全螢幕），開關之後自己呼叫 SW.overlay.sync()。sticky：換頁也不關（使用教學）。
+  //  有視窗開著時，瀏覽紀錄多放一格 { ov: 1 }：按返回只會退掉這一格。
+  const overlay = (() => {
+    const all = [], open = []; // open：現在開著的，最後打開的在最後面
+    let backing = false, bt = 0, moving = false;
+    const extra = () => !!history.state?.ov;
+    const push = () => { try { history.pushState({ ...(history.state || {}), ov: 1 }, ""); } catch {} };
+    const pop = () => {
+      backing = true; clearTimeout(bt);
+      bt = setTimeout(() => { if (backing) { backing = false; sync(); } }, 800); // 沒等到退回（例如同時換頁了）
+      history.back();
+    };
+    const scan = () => {
+      for (const o of all) {
+        let on = false; try { on = !!o.on(); } catch {}
+        const i = open.indexOf(o);
+        if (on && i < 0) {
+          o.hash = location.hash; o.last = document.activeElement; open.push(o);
+          if (o.el && !o.el.contains(o.last)) o.el.querySelector(".x, [data-npback]")?.focus({ preventScroll: true });
+        } else if (!on && i >= 0) {
+          open.splice(i, 1);
+          const f = document.activeElement;
+          if (o.el && (!f || f === document.body || o.el.contains(f)) && o.last?.isConnected) o.last.focus({ preventScroll: true });
+        }
+      }
+      document.documentElement.classList.toggle("ovon", open.some(o => o.el));
+    };
+    const sync = () => {
+      scan();
+      if (backing || moving) return;
+      if (open.length && !extra()) push();
+      else if (!open.length && extra()) pop();
+    };
+    const top = () => { scan(); return open[open.length - 1]; };
+    addEventListener("popstate", () => {
+      if (history.state?.k == null) return; // 換到新的一頁，不是按返回：交給下面的 hashchange
+      const mine = backing; backing = false; clearTimeout(bt);
+      if (!mine && !extra()) { const o = top(); if (o && (o.sticky || o.hash === location.hash)) o.close(); }
+      sync();
+    });
+    addEventListener("keydown", e => { if (e.key === "Escape") { const o = top(); if (o) { e.preventDefault(); o.close(); sync(); } } });
+    // 視窗裡面的換頁連結：用新的那一頁取代多放的那一格，按返回才會直接回到原本的頁面
+    addEventListener("click", e => {
+      const a = e.target.closest?.('a[href^="#"]');
+      if (!a || moving || !extra() || !open.some(o => o.el?.contains(a))) return;
+      e.preventDefault(); moving = true;
+      setTimeout(() => { // 等其他的按鈕處理完（例如記住要跳到哪一天）
+        moving = false;
+        if (a.hash !== location.hash) location.replace(a.hash); // 接著 hashchange 會關掉視窗
+        else { for (const o of open.slice()) if (o.el) o.close(); sync(); }
+      });
+    }, true);
+    return {
+      add(o) {
+        all.push(o);
+        if (o.el) { o.on ||= () => o.el.isConnected && !o.el.hidden; new MutationObserver(sync).observe(o.el, { attributes: true, attributeFilter: ["hidden"] }); }
+      },
+      sync,
+      // 換頁了：關掉在上一頁打開的視窗（這一頁剛打開的留著）
+      left() { scan(); for (const o of open.slice()) if (!o.sticky && o.hash !== location.hash) o.close(); sync(); }
+    };
+  })();
+  for (const id of ["show", "tview", "a2hs"]) overlay.add({ el: $(id), close: () => { $(id).hidden = true; } });
+
+  // 給其他檔案共用
+  window.SW = { esc, legList, dur, IN_CLAUDE, sampleP, store, parseAmt, costTag, costCls, swissNow, bestOf, overlay };
 
   // ---------- 分頁切換 ----------
   const PAGES = ["home", "days", "food", "money", "game", "stay", "pack", "photos", "translate", "todo", "tickets", "sos", "live", "recap", "cal", "dine", "spots", "nav"];
   // 「更多」裡的頁面：在這幾頁時，底部的「更多」亮起來
   const MORE = ["food", "stay", "pack", "photos", "translate", "sos", "tickets"];
-  let jumpTo = null, curPage = null;
+  // 從首頁「旅行工具」點進去的頁面：底部的「首頁」亮起來，才知道自己在哪裡
+  const FROM_HOME = ["game", "todo", "live", "recap", "cal", "dine", "spots"];
+  let jumpTo = null, curPage = null, curK = null, seq = Date.now();
   const pageY = {}; // 每一頁離開時捲到哪裡：從地圖回到行程時捲回原本那天
+  const keyY = new Map(); // 瀏覽紀錄的每一格捲到哪裡：按返回時回到原本的位置
+  try { history.scrollRestoration = "manual"; } catch {}
+  //  （換頁的瞬間瀏覽器可能先自己跳到頁首：網址已經換了就不要記，不然會把上一頁的位置蓋掉）
+  addEventListener("scroll", () => { if (curPage && (location.hash.slice(1) || "home") === curPage) { pageY[curPage] = window.scrollY; keyY.set(curK, window.scrollY); } }, { passive: true });
   const goDay = (date, smooth) => {
     setDay(date, true);
     const bar = $("datebar"), b = bar.querySelector(`[data-jump="${date}"]`); // 上方的日期按鈕也捲到看得見
@@ -695,10 +786,14 @@
   const show = () => {
     const p = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "home";
     const prev = curPage; curPage = p;
+    // 這一格有編號：是按返回（或前進）回來的；沒有：新打開的，編一個號，順便記住從哪一頁來
+    let backY = null;
+    if (history.state?.k != null) { curK = history.state.k; backY = keyY.get(curK) ?? null; }
+    else { curK = ++seq; try { history.replaceState({ ...(history.state || {}), k: curK, from: prev }, ""); } catch {} }
     document.querySelectorAll("section.page").forEach(s => s.classList.toggle("on", s.id === p));
     document.querySelectorAll("nav.tabs [data-p], #more [data-p]").forEach(a => {
-      const on = a.dataset.p === p || (a.dataset.p === "more" && MORE.includes(p));
-      a.classList.toggle("on", on); on && a.dataset.p !== "more" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+      const same = a.dataset.p === p, on = same || (a.dataset.p === "more" && MORE.includes(p)) || (a.dataset.p === "home" && FROM_HOME.includes(p));
+      a.classList.toggle("on", on); same ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
     });
     const zk = swissNow().key;
     if (p === "days") openAuto();
@@ -706,7 +801,7 @@
     jumpTo = null;
     if (p === "food") window.dispatchEvent(new Event("foodopen"));
     window.dispatchEvent(new CustomEvent("pageopen", { detail: p }));
-    const back = p === "days" && prev === "nav" && !jumped && pageY.days != null ? pageY.days : null;
+    const back = jumped ? null : backY ?? (p === "days" && prev === "nav" && pageY.days != null ? pageY.days : null);
     if (back != null) requestAnimationFrame(() => window.scrollTo(0, back));
     else if (target && $("d-" + target)) requestAnimationFrame(() => goDay(target));
     else window.scrollTo(0, 0);
@@ -717,35 +812,32 @@
     if (location.hash === "#days") { e.preventDefault(); goDay(j.dataset.jump, true); }
     else jumpTo = j.dataset.jump;
   });
-  window.addEventListener("hashchange", show);
-  // 按下換頁的連結那一刻記住捲到哪裡（換頁時瀏覽器可能先跳到頁首，到 hashchange 再記就太晚了）
+  window.addEventListener("hashchange", () => { show(); overlay.left(); });
   document.addEventListener("click", e => {
-    if (curPage && e.target.closest?.('a[href^="#"], [data-nav], a[href*="google.com/maps"]')) pageY[curPage] = window.scrollY;
-  }, true);
+    // 「‹ 回首頁」：本來就是從首頁點進來的，就退回去（回到首頁原本捲到的地方），不要再多開一頁首頁
+    const b = e.target.closest("a.back");
+    if (b && b.hash === "#" + (history.state?.from || "")) { e.preventDefault(); history.back(); return; }
+    // 再點一次正在看的那一頁：捲回最上面；「行程」捲到今天
+    const t = e.target.closest("nav.tabs a[data-p]");
+    if (t && t.dataset.p === curPage) {
+      e.preventDefault(); if (curPage === "nav") return;
+      const z = swissNow().key;
+      if (curPage === "days" && z >= T.start && z <= T.end) goDay(z, true); else window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  });
 
   // ---------- 底部的「更多」 ----------
   {
     const box = $("more"), btn = $("morebtn");
-    const isOn = () => !box.hidden;
-    const hide = () => { if (!isOn()) return; box.hidden = true; btn.setAttribute("aria-expanded", "false"); if (box.contains(document.activeElement)) btn.focus({ preventScroll: true }); };
-    // 打開時在瀏覽紀錄多放一格，手機的返回鍵就是關掉清單
-    const open = () => {
-      if (isOn()) return;
-      box.hidden = false; btn.setAttribute("aria-expanded", "true"); box.querySelector(".sbox").scrollTop = 0;
-      history.pushState({ more: 1 }, ""); $("morex").focus({ preventScroll: true });
-    };
-    const close = () => { if (!isOn()) return; hide(); if (history.state?.more) history.back(); }; // 先關再退一格：連點兩下也只退一次
-    btn.addEventListener("click", () => isOn() ? close() : open());
-    $("morex").addEventListener("click", close);
+    const hide = () => { box.hidden = true; };
+    new MutationObserver(() => btn.setAttribute("aria-expanded", String(!box.hidden))).observe(box, { attributes: true, attributeFilter: ["hidden"] });
+    overlay.add({ el: box, close: hide });
+    btn.addEventListener("click", () => { box.hidden = !box.hidden; if (!box.hidden) box.querySelector(".sbox").scrollTop = 0; });
+    $("morex").addEventListener("click", hide);
     box.addEventListener("click", e => {
-      if (e.target === box) return close();
-      const a = e.target.closest("a"); if (!a) return;
-      if (a.target === "_blank") { close(); return; }
-      e.preventDefault(); hide();
-      if (a.hash === location.hash) history.back(); else location.replace(a.hash); // 用選的那一頁取代多放的那一格，按返回會回到原本的頁面
+      if (e.target === box) return hide();
+      if (e.target.closest("a")?.target === "_blank") hide(); // 換頁的連結由 overlay 處理
     });
-    addEventListener("popstate", hide);
-    addEventListener("keydown", e => { if (e.key === "Escape") close(); });
   }
   show();
 }

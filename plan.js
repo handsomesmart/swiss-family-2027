@@ -43,12 +43,17 @@
     return t ? `<span class="pass ${c}">${t}</span>` : "";
   };
 
-  // ---------- 小提示 ----------
-  const toast = (msg, ms = 2800) => {
+  // ---------- 小提示（act：{ t 按鈕文字, fn 按了做什麼 }，例如「復原」） ----------
+  const toast = (msg, ms = 2800, act) => {
     let el = $("pltoast");
     if (!el) { el = document.createElement("div"); el.id = "pltoast"; el.className = "pltoast"; el.setAttribute("role", "status"); document.body.appendChild(el); }
-    el.textContent = msg; el.classList.add("on");
-    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), ms);
+    el.textContent = msg; el.classList.toggle("act", !!act); el.classList.add("on");
+    if (act) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = act.t;
+      b.addEventListener("click", () => { clearTimeout(el._t); el.classList.remove("on", "act"); act.fn(); });
+      el.append(b);
+    }
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on", "act"), ms);
   };
   window.TOAST = toast;
 
@@ -72,6 +77,7 @@
   const closeSheet = () => { sheet.hidden = true; };
   sheet.querySelector(".x").addEventListener("click", closeSheet);
   sheet.addEventListener("click", e => { if (e.target === sheet) closeSheet(); });
+  S.overlay?.add({ el: sheet, close: closeSheet });
 
   // ---------- 存在這支手機的資料 ----------
   const PKEY = "swiss27-plan", DKEY = "swiss27-dine";
@@ -79,6 +85,7 @@
   const D = Object.assign({ res: [], me: { name: "", contact: "" } }, store.get(DKEY, {}));
   const save = () => store.set(PKEY, P);
   const saveD = () => store.set(DKEY, D);
+  const changed = d => { const m = P.mods[d]; return !!m && !!(m.skip?.length || m.delay?.length || m.repl); }; // 這天真的改過行程（只有空的紀錄不算）
   const EMPTY = { skip: [], delay: [], log: [] };
   const modOf = d => P.mods[d] || EMPTY;
   const modW = d => (P.mods[d] ||= { skip: [], delay: [], log: [] });
@@ -179,7 +186,7 @@
   const home = $("homebody");
   const mk = id => { const el = document.createElement("div"); el.id = id; return el; };
   const wxBox = mk("wxalert"), ckBox = mk("plancard"), nrBox = mk("nextride"), hereBox = mk("herecard");
-  const todayBox = home.querySelector(".today");
+  const todayBox = $("todaybox");
   if (todayBox) { todayBox.before(wxBox, ckBox); todayBox.after(nrBox, hereBox); }
   else home.prepend(wxBox, ckBox, nrBox, hereBox);
 
@@ -566,7 +573,7 @@
       const fly = d === T.depart || d === addDays(T.end, 1);
       if (!day && !fly) { cells += `<span class="cd">${n}</span>`; continue; }
       const st = day && d < T.end ? stayOf(d) : null, ci = st ? cityIdx.get(st.city) : "x";
-      const mk = (D.res.some(r => r.date === d) ? "🍽️" : "") + (P.mods[d] ? "✏️" : "");
+      const mk = (D.res.some(r => r.date === d) ? "🍽️" : "") + (changed(d) ? "✏️" : "");
       const lab = st ? st.city : d === T.end ? "回家" : d === T.depart ? "出發" : "到家";
       cells += `<button type="button" class="cd trip c${ci} ${d === tk ? "now" : ""} ${d === calSel ? "sel" : ""}" data-cd="${d}" aria-label="${md(d)} ${esc(day?.title || lab)}"><span class="n">${n}</span><span class="e">${EMO[d] || ""}</span><small>${esc(lab)}</small>${mk ? `<i class="mk">${mk}</i>` : ""}</button>`;
     }
@@ -603,7 +610,8 @@
     for (const ch of line) { const b = te.encode(ch).length; if (n + b > 73) { out.push(cur); cur = " "; n = 1; } cur += ch; n += b; }
     out.push(cur); return out.join("\r\n");
   };
-  const icsDT = (d, m) => `${d.replace(/-/g, "")}T${hm(m).replace(":", "")}00`;
+  // 過了午夜（m ≥ 1440）要算隔天，不然深夜的行程會變成「結束比開始早」，手機行事曆會不收
+  const icsDT = (d, m) => `${addDays(d, Math.floor(m / 1440)).replace(/-/g, "")}T${hm(m).replace(":", "")}00`;
   const siteUrl = () => (IN_CLAUDE || !/^https:/.test(location.href) ? T.site : location.origin + location.pathname) + "#checkin";
   const buildICS = opt => {
     const url = siteUrl(), stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");

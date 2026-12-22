@@ -420,7 +420,7 @@ nav.tabs .on{color:var(--red)}
 #nl-badge-frame{position:static!important;display:block;margin:0 auto 4px;max-width:100%}
 footer{text-align:center;color:var(--soft);font-size:13px;padding:24px 16px 8px}
 
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
 /* ---------- 旅行工具（首頁） ---------- */
 .tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -569,7 +569,7 @@ footer{text-align:center;color:var(--soft);font-size:13px;padding:24px 16px 8px}
 
 /* ================= 行程助手（plan.js） ================= */
 .lnk{border:0;background:none;color:var(--red);font:inherit;font-weight:700;cursor:pointer;min-height:40px;padding:0 4px;text-decoration:none;display:inline-flex;align-items:center}
-.pltoast{position:fixed;left:50%;bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 18px);transform:translate(-50%,20px);z-index:95;background:#17324d;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;max-width:calc(100vw - 32px);text-align:center}
+.pltoast{position:fixed;left:50%;bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 18px);transform:translate(-50%,20px);z-index:95;background:#17324d;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;width:max-content;max-width:calc(100vw - 32px);text-align:center}
 .pltoast.on{opacity:1;transform:translate(-50%,0)}
 .plsheet .plsb{text-align:left}
 .plsheet h3{font-size:21px;margin:4px 44px 12px 0}
@@ -1085,9 +1085,54 @@ html.big body{padding-bottom:calc(var(--nav) * 1.15 + env(safe-area-inset-bottom
 #navwhen .nvwhen{flex-wrap:nowrap;gap:6px;margin-top:8px}
 #navwhen .nvwhen .seg button{min-height:40px;padding:0 10px;font-size:15px}
 #navwhen .nvdt{flex:1 1 0;gap:6px}
-#navwhen .nvdt input{min-height:40px;font-size:15px;padding:2px 6px}
+#navwhen .nvdt input{min-height:40px;font-size:16px;padding:2px 4px}
 @media (max-width:360px){#navwhen .nvwhen{flex-wrap:wrap}#navwhen .nvdt{flex-basis:100%}}
 /* 資訊卡拉到幾乎全螢幕時，上面那條地圖很窄：右邊的按鈕先藏起來，才不會被切一半 */
 .nvwrap.sheetfull .navctl,.nvwrap.sheetfull .nvattr{display:none}
 /* 緊急電話：最後剩一個時佔滿一行，不要留半格空白 */
 .calls > .call:not(.big):last-child:nth-child(even){grid-column:1/-1}
+
+/* ================= 用起來像 App ================= */
+a,button,summary,label,input,select,textarea{touch-action:manipulation} /* 連按不會變成放大畫面，按下去也比較快有反應 */
+a,button,summary,label{-webkit-tap-highlight-color:transparent}
+/* 按下去有反應：看得出來真的按到了 */
+.btn,.tl,.chk,.lgi,.seg button,.langs button,.ph,.del,.x{transition:transform .12s,filter .12s,opacity .12s}
+.btn:active,.tl:active{transform:scale(.97);filter:brightness(.96)}
+.seg button:active,.langs button:active,.lgi:active,.del:active,.x:active,.lnk:active{opacity:.6}
+.btn:disabled{transform:none;filter:none}
+/* 換頁時淡入（地圖不用：畫布重畫會閃） */
+@keyframes pgin{from{opacity:0}}
+section.page.on:not(#nav){animation:pgin .16s ease-out}
+/* 有視窗開著時，後面的頁面不要跟著捲；視窗捲到底也不要帶動後面 */
+html.ovon{overflow:hidden}
+.sbox,.show,.tview,.nvpick{overscroll-behavior:contain}
+
+/* 小提示上的按鈕（復原） */
+.pltoast.act{display:flex;align-items:center;gap:14px;padding:6px 8px 6px 18px;text-align:left}
+.pltoast.act.on{pointer-events:auto}
+.pltoast button{flex:none;border:0;border-radius:999px;min-height:44px;padding:0 16px;background:rgba(255,255,255,.16);color:#ffd58f;font:inherit;font-weight:900;cursor:pointer}
+
+/* 有新版本 */
+.newver{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 12px);z-index:45;display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 24px);padding:6px 6px 6px 18px;border-radius:999px;background:#17324d;color:#fff;font-weight:700;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.newver[hidden]{display:none}
+.newver button{border:0;border-radius:999px;min-height:44px;min-width:44px;background:none;color:#fff;font:inherit;cursor:pointer}
+.newver [data-nv=go]{background:var(--gold);color:#17324d;font-weight:900;padding:0 20px}
+body.navon .newver{display:none}
+
+/* 開場畫面 */
+.splash{transition:opacity .24s}
+.splash.bye{opacity:0;pointer-events:none}
+.spl{display:grid;justify-items:center;gap:10px;color:#fff;animation:splin .3s .15s backwards}
+.spl svg{width:96px;height:96px}
+.spl b{font-size:30px;font-weight:900;letter-spacing:.2em;margin-right:-.2em}
+.spl small{font-size:15px;opacity:.8}
+.spin{width:28px;height:28px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes splin{from{opacity:0}}
+
+/* 記帳：點一下項目就能修改 */
+.lgi{display:block;width:100%;min-height:44px;border:0;background:none;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
+#lgform{scroll-margin-top:12px}
+#lgform.editing{outline:3px solid var(--gold);outline-offset:-3px}
+#lgcancel{margin-top:8px}
+#lgcancel[hidden]{display:none}

@@ -162,7 +162,7 @@
   let here = null;            // {lat, lon, label, gps}
   let cuis = CUIS.some(c => c.k === saved.k) ? saved.k : "all";
   let sortOpen = saved.open !== false;
-  let R = 1000, places = [], shown = 20, srcUsed = "", busy = 0;
+  let R = 1000, places = [], shown = 20, srcUsed = "", busy = 0, loading = false; // loading：正在找，places 還是上一個地點的，不能拿來畫
   const save = () => S.store?.set(KEY, { k: cuis, open: sortOpen });
 
   // ---------- 畫面 ----------
@@ -214,16 +214,20 @@
 
   const search = async () => {
     if (!here) return;
-    const out = $("foodout"), my = ++busy;
+    const out = $("foodout"), my = ++busy, k = cuis;
+    loading = true;
     out.innerHTML = `<p class="wait">正在找 ${esc(here.label)} 附近的店…</p>`;
     try {
-      const r = await getPlaces(here, R, cuis);
+      const r = await getPlaces(here, R, k);
       if (my !== busy) return;
+      if (r.src === "nomi" && k !== cuis) return search(); // 備用的資料來源是照分類找的：等的時候換了分類，要重找
+      loading = false;
       places = r.list; srcUsed = r.src; shown = 20;
       if (!places.filter(CUIS.find(x => x.k === cuis).m).length && R < 2500) { R = 2500; return search(); }
       draw();
     } catch {
       if (my !== busy) return;
+      loading = false; places = [];
       out.innerHTML = `<p class="err">現在連不上店家資料，請稍後再試，或直接<a href="${gRate(here, cuis)}" target="_blank" rel="noopener">用 Google 地圖找</a>。</p>`;
     }
   };
@@ -356,10 +360,12 @@
     if (!here) useSpot();
     if (IN_CLAUDE) return run();
     // 已經抓過這一區就直接篩選，不用重抓
+    if (loading) return; // 正在找：找到後就會用新的分類畫
+    if (srcUsed === "nomi") return search();
     places.length ? (places.some(CUIS.find(x => x.k === cuis).m) || R >= 2500 ? draw() : (R = 2500, search())) : search();
   });
-  $("sortnear").addEventListener("click", () => { sortOpen = false; save(); drawSort(); draw(); });
-  $("sortopen").addEventListener("click", () => { sortOpen = true; save(); drawSort(); draw(); });
+  $("sortnear").addEventListener("click", () => { sortOpen = false; save(); drawSort(); if (!loading && places.length) draw(); });
+  $("sortopen").addEventListener("click", () => { sortOpen = true; save(); drawSort(); if (!loading && places.length) draw(); });
   $("foodout").addEventListener("click", e => {
     if (e.target.id === "fmore") { shown += 20; draw(); return; }
     if (e.target.id === "fwide") { R = 2500; search(); return; }

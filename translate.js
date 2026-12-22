@@ -149,11 +149,16 @@
   // iPhone（iOS 17 以後）：把網頁的聲音設成「播放」類，靜音模式下也會出聲
   const unmute = () => { try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch {} };
 
+  // 正在念的按鈕顯示「念出中…」。同一時間只有一個：換念別句、念到一半再按一次，都先把原本的字換回來
+  let lit = null;
+  const unlight = () => { if (lit) { lit.b.textContent = lit.t; lit = null; } };
+  const light = b => { unlight(); if (b) { lit = { b, t: b.textContent }; b.textContent = "念出中…"; } };
+
   let keep = null; // 留住正在念的句子，免得被瀏覽器提早丟掉而中斷
   const sayBrowser = (words, l, btn) => {
     if (!SS) { sayTip("這支手機的瀏覽器不能念出來。", { words, l }); return; }
     try {
-      unmute();
+      unmute(); unlight();
       if (SS.speaking || SS.pending) SS.cancel();
       if (SS.paused) SS.resume();
       if (!voices.length) loadVoices();
@@ -165,9 +170,9 @@
       u.rate = 0.9;
       keep = u;
       let started = false;
-      const label = btn?.textContent;
-      u.onstart = () => { started = true; if (btn) btn.textContent = "念出中…"; };
-      u.onend = u.onerror = () => { if (btn && label) btn.textContent = label; if (keep === u) keep = null; };
+      const fin = () => { if (keep === u) { keep = null; unlight(); } }; // 已經換念別句的，不要動到新的那句
+      u.onstart = () => { started = true; if (keep === u) light(btn); };
+      u.onend = fin;
       SS.speak(u);
       // 2.5 秒還沒開始念，多半是靜音或手機沒有這個語言的聲音。
       // iPhone 有時「開始念」了卻沒聲音，所以 iPhone 一律給一個改用 Google 翻譯念的按鈕。
@@ -175,7 +180,7 @@
         if (!started && keep === u) sayTip(NO_SOUND, { words, l });
         else if (IOS) sayTip("沒聽到聲音？可以改用 Google 翻譯念。", { words, l });
       }, 2500);
-      u.onerror = e => { if (btn && label) btn.textContent = label; if (keep === u) keep = null; if (e?.error !== "interrupted" && e?.error !== "canceled") sayTip(NO_SOUND, { words, l }); };
+      u.onerror = e => { fin(); if (e?.error !== "interrupted" && e?.error !== "canceled") sayTip(NO_SOUND, { words, l }); };
     } catch { sayTip(NO_SOUND, { words, l }); }
   };
 
@@ -185,12 +190,12 @@
     const id = window.VOICE?.[l.k + "|" + words];
     if (!id) return false;
     unmute();
+    keep = null;
     try { if (SS && (SS.speaking || SS.pending)) SS.cancel(); } catch {}
     if (player) { player.onended = player.onerror = null; player.pause(); }
     const a = player = new Audio("say/" + id + ".mp3");
-    const label = btn?.dataset.label || btn?.textContent;
-    if (btn) { btn.dataset.label = label; btn.textContent = "念出中…"; }
-    const done = () => { if (btn && label) btn.textContent = label; };
+    light(btn);
+    const done = () => { if (player === a) unlight(); };
     const fail = () => { if (player !== a) return; done(); player = null; sayBrowser(words, l, btn); };
     a.onended = done;
     a.onerror = fail;
@@ -204,15 +209,14 @@
     if (!words) return;
     if (sayFile(words, l, btn)) return;
     if (T) {
-      const label = btn?.textContent;
-      if (btn) btn.textContent = "念出中…";
+      light(btn); const me = lit;
       T.speak(words, { language: l.k })
         .catch(e => {
           if (e?.code === "busy") sayTip("正在用麥克風聽，先按停止再念。");
           else if (e?.code === "rate_limited") sayTip("念太多次了，過一下再試。");
           else if (e?.code !== "viewer_stopped") sayTip(NO_SOUND, { words, l });
         })
-        .finally(() => { if (btn && label) btn.textContent = label; });
+        .finally(() => { if (me && lit === me) unlight(); });
       return;
     }
     sayBrowser(words, l, btn);
@@ -263,7 +267,11 @@
     out.innerHTML = `<div class="res"><span class="wait">翻譯中…</span></div>`;
     const s = await sampleP;
     if (!s && !IN_CLAUDE) {
-      // 免費翻譯 MyMemory
+      // 免費翻譯 MyMemory：一次最多 500 位元組（中文約 160 字）
+      if (new TextEncoder().encode(text).length > 500) {
+        out.innerHTML = `<div class="res"><p class="err">這段太長了，免費翻譯一次大約只能翻 160 個中文字。可以分成幾段，或直接用 Google 翻譯：</p><a class="btn" href="${esc(gtUrl(text))}" target="_blank" rel="noopener">用 Google 翻譯開啟</a></div>`;
+        busy = false; return;
+      }
       try {
         const pair = dir === "out" ? `zh-TW|${lang.k}` : `${lang.k}|zh-TW`;
         const d = await (await fetch(`https://api.mymemory.translated.net/get?q=${enc(text)}&langpair=${enc(pair)}`)).json();
@@ -276,7 +284,7 @@
             ${dir === "out" ? `<button type="button" class="btn" data-act="say">念出來</button><button type="button" class="btn ghost" data-act="show">放大給對方看</button><button type="button" class="btn ghost" data-act="copy">複製</button>` : ""}
             <a class="btn ghost" href="${esc(gtUrl(text))}" target="_blank" rel="noopener">用 Google 翻譯確認</a>
           </div></div>`;
-        out.dataset.t = dir === "out" ? t : "";
+        out.dataset.t = dir === "out" ? t : ""; out.dataset.l = lang.k;
         out.dataset.sub = text;
       } catch {
         out.innerHTML = `<div class="res"><p class="err">免費翻譯暫時不能用。</p><a class="btn" href="${esc(gtUrl(text))}" target="_blank" rel="noopener">用 Google 翻譯開啟</a></div>`;
@@ -305,7 +313,7 @@
             <button type="button" class="btn ghost" data-act="show">放大給對方看</button>
             <button type="button" class="btn ghost" data-act="copy">複製</button>
           </div></div>`;
-        out.dataset.t = t;
+        out.dataset.t = t; out.dataset.l = lang.k;
         out.dataset.sub = text;
       } else {
         const r = await s.json(
@@ -326,8 +334,9 @@
     const act = e.target.dataset.act;
     const t = $("txtout").dataset.t;
     if (!act || !t) return;
-    if (act === "say") say(t, lang, e.target);
-    if (act === "show") openShow(t, $("txtout").dataset.sub, lang);
+    const l = LANGS.find(x => x.k === $("txtout").dataset.l) || lang; // 翻好之後才換語言：還是用翻譯時的語言念
+    if (act === "say") say(t, l, e.target);
+    if (act === "show") openShow(t, $("txtout").dataset.sub, l);
     if (act === "copy") {
       navigator.clipboard?.writeText(t).then(() => { e.target.textContent = "已複製"; }, () => { e.target.textContent = "請長按文字複製"; });
     }
@@ -361,8 +370,9 @@
     rec.interimResults = true;
     base = $("src").value.trim();
     const sep = dir === "out" || !base ? "" : " ";
-    let finalTxt = "";
+    let finalTxt = "", heard = false;
     rec.onresult = e => {
+      heard = true;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) finalTxt += e.results[i][0].transcript;
@@ -373,14 +383,15 @@
     rec.onend = () => {
       $("mic").classList.remove("live");
       rec = null;
-      if ($("src").value.trim()) translate();
+      if (heard && $("src").value.trim()) translate(); // 沒聽到話（沒開麥克風、太小聲）就不要自己翻譯
     };
     rec.onerror = e => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         $("michint").textContent = "麥克風沒有開放，可以按手機鍵盤上的麥克風說話。";
-      }
+      } else if (e.error === "no-speech") $("michint").textContent = "沒有聽到聲音，靠近一點再按一次麥克風。";
+      else if (e.error === "network") $("michint").textContent = "語音輸入要有網路，可以改用打字。";
     };
-    try { rec.start(); $("mic").classList.add("live"); } catch {}
+    try { rec.start(); $("mic").classList.add("live"); } catch { rec = null; }
   };
 
   $("mic").addEventListener("click", () => {

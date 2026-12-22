@@ -13,8 +13,9 @@
   const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
   const wd = s => WEEK[parse(s).getDay()];
   const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const now = new Date(), todayKey = keyOf(now);
-  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // 今天：網頁常常開著好幾天，每次要用時才算。旅行的東西用瑞士日期，待辦期限用手機的日期
+  const zKey = () => S.swissNow ? S.swissNow().key : keyOf(new Date());
+  const daysFrom = (k, s) => Math.round((parse(s) - parse(k)) / 864e5);
   const mapQ = q => `https://www.google.com/maps/search/?api=1&query=${enc(q)}`;
   const safeUrl = u => /^https:\/\//.test(u || "") ? u : "";
   const linkA = l => l.href.startsWith("#")
@@ -36,13 +37,13 @@
   let todoState = store.get(TODO_KEY, { done: [], custom: [] });
   const allTodo = () => [...T.todo.map(x => ({ ...x, preset: true })), ...todoState.custom];
   const todoLeft = () => allTodo().filter(x => !todoState.done.includes(x.id)).length;
-  const daysTo = s => Math.round((parse(s) - today0) / 864e5);
+  const daysTo = s => daysFrom(keyOf(new Date()), s);
 
   const tools = document.createElement("div");
   tools.className = "box tools";
   const drawTools = () => {
     const left = todoLeft();
-    const ended = todayKey >= T.days[T.days.length - 2].date;
+    const ended = zKey() >= T.days[T.days.length - 2].date;
     tools.innerHTML = `<h3>旅行工具</h3>
       <div class="tgrid">
         <a href="#sos" class="tl sos"><i>🆘</i><b>緊急求助</b><small>報警、救護、代表處</small></a>
@@ -74,6 +75,27 @@
   addEventListener("online", net); addEventListener("offline", net); net();
 
   // ============================================================
+  //  有新版本：從桌面打開的網站沒有「重新整理」可以按，App 又常常好幾天沒關，所以主動檢查、給一個按鈕
+  // ============================================================
+  const SWK = navigator.serviceWorker, MYV = (/[?&]v=(\w+)/.exec(document.querySelector('script[src*="gate.js"]')?.src || "") || [])[1];
+  if (SWK && MYV) {
+    let at = Date.now();
+    const bar = document.createElement("div");
+    bar.className = "newver"; bar.hidden = true; bar.setAttribute("role", "status");
+    bar.innerHTML = `<span>網站有新版本</span><button type="button" data-nv="go">更新</button><button type="button" data-nv="x" aria-label="晚一點再更新">✕</button>`;
+    document.body.appendChild(bar);
+    bar.addEventListener("click", e => { const k = e.target.dataset.nv; if (k === "go") location.reload(); if (k === "x") bar.hidden = true; });
+    // 新版已經整套存進手機時 sw.js 會清掉舊版的快取：這一頁的版本被清掉了，才是「這一頁是舊的」
+    //  （收到通知時可能還沒清完，所以隔一下再看，看兩次）
+    const old = async () => { try { if (!(await caches.has("swiss27-" + MYV))) bar.hidden = false; } catch {} };
+    SWK.addEventListener("controllerchange", () => { setTimeout(old, 1200); setTimeout(old, 5000); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible" || navigator.onLine === false || Date.now() - at < 30 * 60e3) return;
+      at = Date.now(); SWK.getRegistration().then(r => r?.update()).catch(() => {});
+    });
+  }
+
+  // ============================================================
   //  待辦與預訂
   // ============================================================
   const saveTodo = () => store.set(TODO_KEY, todoState);
@@ -102,9 +124,13 @@
     });
     const left = todoLeft();
     $("todostat").textContent = left ? `還有 ${left} 件沒做，共 ${list.length} 件。` : `全部 ${list.length} 件都完成了！`;
-    $("todolist").innerHTML = list.map(x => {
+    // 重畫前先記住：哪些教學打開著、貼到一半的文字、游標在哪裡，畫完放回去
+    const box = $("todolist"), was = new Map(), act = document.activeElement?.closest?.("#todolist [data-todo], #todolist textarea");
+    const actSel = act ? (act.dataset.todo ? `[data-todo="${CSS.escape(act.dataset.todo)}"]` : "#" + CSS.escape(act.id)) : "";
+    box.querySelectorAll(".todo1").forEach(e => { const g = e.querySelector("details.guide"); was.set(e.dataset.id, { had: !!g, open: !!g?.open, txt: e.querySelector("textarea")?.value || "" }); });
+    box.innerHTML = list.map(x => {
       const done = todoState.done.includes(x.id);
-      return `<div class="todo1 ${done ? "done" : ""}">
+      return `<div class="todo1 ${done ? "done" : ""}" data-id="${esc(x.id)}">
         <label class="chk"><input type="checkbox" data-todo="${esc(x.id)}" ${done ? "checked" : ""}><span>${esc(x.t)}</span></label>
         <div class="tbody">
           ${dueChip(x.due)}
@@ -114,6 +140,12 @@
             <button type="button" class="tdel" data-tdel="${esc(x.id)}">${tArmed === x.id ? "確定刪除？再按一次" : "刪除這一項"}</button>`}
         </div></div>`;
     }).join("");
+    box.querySelectorAll(".todo1").forEach(e => {
+      const k = was.get(e.dataset.id), g = e.querySelector("details.guide"), ta = e.querySelector("textarea");
+      if (k?.had && g) g.open = k.open;
+      if (k?.txt && ta) ta.value = k.txt;
+    });
+    if (actSel) box.querySelector(actSel)?.focus({ preventScroll: true });
     drawTools();
   };
 
@@ -194,13 +226,15 @@
       const x = custom(b.dataset.paste), ta = $("paste-" + b.dataset.paste);
       const txt = ta?.value.trim(); if (!x || !txt) return;
       x.how = txt.split(/\n+/).map(l => l.replace(/^\s*(\d+[.、)]|[-*•])\s*/, "").replace(/\*\*/g, "").trim()).filter(Boolean).slice(0, 30);
-      x.gsrc = "Claude 寫的教學，訂之前請再看一次官網。"; x.open = true;
+      x.gsrc = "Claude 寫的教學，訂之前請再看一次官網。"; x.open = true; ta.value = "";
       saveTodo(); drawTodo();
     }
     if (b.dataset.tdel) {
       const id = b.dataset.tdel;
       if (tArmed !== id) { tArmed = id; drawTodo(); setTimeout(() => { if (tArmed === id) { tArmed = null; drawTodo(); } }, 4000); return; }
       tArmed = null;
+      const old = custom(id), wasDone = todoState.done.includes(id);
+      if (old) window.TOAST?.(`已刪除「${old.t}」`, 5000, { t: "復原", fn: () => { if (custom(id)) return; todoState.custom.push(old); if (wasDone) todoState.done.push(id); saveTodo(); drawTodo(); } });
       todoState.custom = todoState.custom.filter(x => x.id !== id);
       todoState.done = todoState.done.filter(d => d !== id);
       saveTodo(); drawTodo();
@@ -228,10 +262,11 @@
   const drawTix = () => {
     if (!tixOK) { $("tixlist").innerHTML = `<p class="err">這個瀏覽器不能存票券。請用家人版網址，並用 Safari 或 Chrome 打開。</p>`; return; }
     if (!tix.length) { $("tixlist").innerHTML = `<p class="note">還沒有票券。把 email 裡的 QR code 截圖，再按上面的按鈕加進來。</p>`; return; }
+    const tk = zKey();
     const groups = [["", "每天都會用"], ...T.days.map(d => [d.date, `${md(d.date)}（${wd(d.date)}）${d.title}`])]
       .map(([k, n]) => [k, n, tix.filter(x => (x.day || "") === k)]).filter(g => g[2].length)
-      .sort((a, b) => (b[0] === todayKey) - (a[0] === todayKey));
-    $("tixlist").innerHTML = groups.map(([k, n, xs]) => `<div class="tixg"><h4>${k === todayKey ? '<span class="tag today">今天</span>' : ""}${esc(n)}</h4>
+      .sort((a, b) => (b[0] === tk) - (a[0] === tk));
+    $("tixlist").innerHTML = groups.map(([k, n, xs]) => `<div class="tixg"><h4>${k === tk ? '<span class="tag today">今天</span>' : ""}${esc(n)}</h4>
       <div class="tixgrid">${xs.map(x => `<div class="tix">
         <button type="button" class="tixopen" data-tx="${esc(x.id)}">${x.type === "application/pdf" ? `<span class="pdf">PDF</span>` : `<img src="${urlOf(x)}" alt="">`}<b>${esc(x.name)}</b></button>
         <button type="button" class="tdel" data-txdel="${esc(x.id)}">${xArmed === x.id ? "確定刪除？" : "刪除"}</button></div>`).join("")}</div></div>`).join("");
@@ -245,22 +280,28 @@
     if (!files.length) return;
     const name = $("tixname").value.trim(), day = $("tixday").value;
     $("tixmsg").textContent = "儲存中…";
+    let n = 0;
     try {
       for (const [i, f] of files.entries()) {
         const x = { id: Date.now().toString(36) + i, name: name ? (files.length > 1 ? `${name} ${i + 1}` : name) : f.name.replace(/\.[^.]+$/, ""), day, type: f.type || "image/jpeg", buf: await f.arrayBuffer(), at: Date.now() + i };
-        await db.put(x);
+        await db.put(x); n++;
       }
       navigator.storage?.persist?.().catch(() => {});
       $("tixname").value = "";
       $("tixmsg").textContent = `已存好 ${files.length} 張，沒網路也看得到。`;
-    } catch { tixOK = false; $("tixmsg").textContent = ""; }
+    } catch { $("tixmsg").textContent = `${n ? `存好 ${n} 張，另外 ${files.length - n} 張` : "這次"}沒有存成功。手機空間可能不夠，刪掉一些照片或影片再試一次。原本存好的票券都還在。`; }
     loadTix();
   });
+  // 手機不讓網頁開新分頁時：改用手機的分享選單打開（可以預覽、存到檔案）
+  const sharePdf = async x => {
+    try { await navigator.share({ files: [new File([x.buf], `${(x.name || "票券").replace(/[\\/:*?"<>|]/g, " ")}.pdf`, { type: "application/pdf" })] }); }
+    catch (e) { if (e?.name !== "AbortError") window.TOAST?.("這支手機打不開 PDF，可以把票券截圖後用圖片存進來", 6000); }
+  };
   $("tixlist").addEventListener("click", async e => {
     const o = e.target.closest("[data-tx]"), d = e.target.closest("[data-txdel]");
     if (o) {
       const x = tix.find(t => t.id === o.dataset.tx); if (!x) return;
-      if (x.type === "application/pdf") { open(urlOf(x), "_blank"); return; }
+      if (x.type === "application/pdf") { if (!open(urlOf(x), "_blank")) sharePdf(x); return; }
       $("tvimg").src = urlOf(x); $("tvname").textContent = x.name; $("tview").hidden = false;
     }
     if (d) {
@@ -281,7 +322,6 @@
   const SOS_KEY = "swiss27-sos";
   const sosMine = store.get(SOS_KEY, {});
   // 用瑞士時間判斷今天晚上住哪裡（住宿、負責的辦事處、附近的醫院都看這個）
-  const zKey = () => S.swissNow ? S.swissNow().key : keyOf(new Date());
   let sosDay = "", stayNow = null;
   const tel = n => `tel:${n.replace(/[^\d+]/g, "")}`;
   const F = [["ins", "保險公司"], ["pol", "保單號碼"], ["insTel", "保險公司海外急難電話", "tel"], ["who", "台灣的緊急聯絡人"], ["whoTel", "緊急聯絡人電話", "tel"], ["med", "血型、過敏、長期用藥"]];
@@ -368,20 +408,22 @@
   const MT = T.mountains || [];
   const WMO = c => c === 0 ? "晴" : c === 1 ? "大致晴朗" : c === 2 ? "晴時多雲" : c === 3 ? "陰" : c <= 48 ? "有霧" : c <= 57 ? "毛毛雨" : c <= 67 ? "下雨" : c <= 77 ? "下雪" : c <= 82 ? "陣雨" : c <= 86 ? "陣雪" : "雷雨";
   const ICON = c => c <= 1 ? "☀️" : c === 2 ? "⛅" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 || (c >= 80 && c <= 82) ? "🌧️" : c <= 86 ? "🌨️" : "⛈️";
-  let mtSel = (MT.find(m => m.date >= todayKey) || MT[0])?.date;
+  let mtSel = (MT.find(m => m.date >= zKey()) || MT[0])?.date;
   const mtCache = {};
   const drawMtTabs = () => {
     $("mttabs").innerHTML = MT.map(m => `<button type="button" data-mt="${m.date}" class="${m.date === mtSel ? "on" : ""}">${md(m.date)} ${esc(m.n)}</button>`).join("");
   };
+  let mtJob = 0; // 切換很快時，只有最後點的那座山可以改畫面
   const mtBody = async () => {
     const m = MT.find(x => x.date === mtSel); if (!m) return;
+    const job = ++mtJob;
     const box = $("mtbody");
     const links = `<div class="glinks">${m.links.map(linkA).join("")}</div>`;
     if (IN_CLAUDE) {
       box.innerHTML = `<div class="box"><h3>${esc(m.n)}（${m.top.el.toLocaleString()} m）</h3><p class="note">Claude 裡的版本不能連到天氣網站。山頂即時天氣請用家人版網址看，攝影機和纜車狀態按下面的按鈕。</p>${links}</div>`;
       return;
     }
-    const n = daysTo(m.date), inRange = n >= 0 && n <= 15;
+    const n = daysFrom(zKey(), m.date), inRange = n >= 0 && n <= 15;
     box.innerHTML = `<div class="box"><h3>${esc(m.n)}（${m.top.el.toLocaleString()} m）</h3><p class="note">讀取中…</p>${links}</div>`;
     const key = m.date + (inRange ? "f" : "c");
     try {
@@ -400,6 +442,7 @@
         if (!Array.isArray(d)) throw new Error("bad");
         mtCache[key] = { d, at: Date.now() };
       }
+      if (job !== mtJob) return;
       const [top, low] = mtCache[key].d;
       const col = (r, name, el) => {
         const c = r.current, dl = r.daily;
@@ -425,6 +468,7 @@
         <p class="src">天氣：Open-Meteo（依山頂海拔計算）。攝影機和纜車狀態看官方網站：</p>
         ${links}</div>`;
     } catch {
+      if (job !== mtJob) return;
       box.innerHTML = `<div class="box"><h3>${esc(m.n)}</h3><p class="err">連不上天氣資料，請檢查網路。攝影機和纜車狀態可以直接開官方網站：</p>${links}</div>`;
     }
   };

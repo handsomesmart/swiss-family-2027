@@ -17,8 +17,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=mxxy5xl2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" media="print" onload="this.media='all'"><!-- 字型慢慢載，不要擋住畫面 -->
+<link rel="stylesheet" href="style.css?v=mxyhp8lj">
 </head>
 <body>
 
@@ -122,6 +122,7 @@
       <div class="langs" id="lgcats"></div>
       <label class="lgl">日期 <input id="lgdate" class="lgin" type="date"></label>
       <button class="btn big" type="submit">記下來</button>
+      <button class="btn big ghost" type="button" id="lgcancel" hidden>取消修改</button>
       <p class="note" id="lgmsg" aria-live="polite"></p>
     </form>
     <div class="box">
@@ -469,6 +470,6 @@
   </div>
 </div>
 
-<script src="gate.js?v=mxxy5xl2"></script>
+<script src="gate.js?v=mxyhp8lj"></script>
 </body>
 </html>

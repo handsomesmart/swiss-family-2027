@@ -379,14 +379,20 @@
     };
     const go = async n => {
       if (busy) return; busy = true;
+      const my = root, gone = () => root !== my; // 等的時候按了「跳過」：後面都不用做了
       clean?.(); clean = null; i = n;
       const s = STEPS[i];
       bub.classList.remove("in");
-      if (s.page && (location.hash.slice(1) || "home") !== s.page) { location.hash = "#" + s.page; await wait(380); }
+      if (s.page && (location.hash.slice(1) || "home") !== s.page) {
+        // 換頁但不多留瀏覽紀錄：教學做到一半按返回，是結束教學、回到原本的頁面
+        try { history.replaceState({ ov: 1 }, "", "#" + s.page); dispatchEvent(new HashChangeEvent("hashchange")); }
+        catch { location.hash = "#" + s.page; }
+        await wait(380); if (gone()) return;
+      }
       if (s.demo) clean = s.demo();
-      await wait(50);
+      await wait(50); if (gone()) return;
       const el = visibleEl(s.sel);
-      if (el) { el.scrollIntoView({ block: s.block || "center", behavior: reduced ? "auto" : "smooth" }); await wait(480); }
+      if (el) { el.scrollIntoView({ block: s.block || "center", behavior: reduced ? "auto" : "smooth" }); await wait(480); if (gone()) return; }
       bub.querySelector(".tn").textContent = `${i + 1} / ${STEPS.length}`;
       bub.querySelector("[data-tprev]").hidden = i === 0;
       bub.querySelector("[data-tnext]").textContent = s.end ? "完成 🎉" : "下一步 ›";
@@ -397,11 +403,11 @@
       busy = false;
     };
     const end = done => {
-      clearInterval(typing); clean?.(); clean = null;
+      clearInterval(typing); clean?.(); clean = null; busy = false;
       root?.remove(); root = null;
       removeEventListener("resize", onRe); removeEventListener("scroll", onRe, true);
       store.set("swiss27-tour", 1);
-      if (location.hash !== "#home") location.hash = "#home";
+      window.SW?.overlay?.sync(); // 退回開始教學的那一頁
       if (done) { confetti("paper", 160); chime(); }
     };
     const onRe = () => { if (root) place(root._el); };
@@ -421,8 +427,10 @@
         else if (e.target.closest("[data-tnext]")) { if (STEPS[i].end) end(true); else go(i + 1); }
       });
       addEventListener("resize", onRe); addEventListener("scroll", onRe, true);
+      window.SW?.overlay?.sync();
       go(0);
     };
+    window.SW?.overlay?.add({ on: () => !!root, close: () => end(false), sticky: true });
     return { start };
   })();
   window.TOUR = tour;
